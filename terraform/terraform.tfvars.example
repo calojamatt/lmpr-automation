@@ -1,0 +1,45 @@
+# =============================================================================
+# Copy this file to `terraform.tfvars` and customize your values:
+#   cp terraform.tfvars.example terraform.tfvars
+# =============================================================================
+
+# 1. Proxmox Server Connection
+proxmox_endpoint  = "https://192.168.10.5:8006/"
+proxmox_insecure  = true
+proxmox_node_name = "pve"
+
+# Authentication Option A: API Token (Recommended)
+proxmox_api_token = "root@pam!terraform=00000000-0000-0000-0000-000000000000"
+
+# Authentication Option B: Username & Password (leave proxmox_api_token = "" if using this)
+# proxmox_username = "root@pam"
+# proxmox_password = "YOUR_PROXMOX_PASSWORD"
+
+# 2. Proxmox Storage Pools
+datastore_id          = "local-lvm"
+template_datastore_id = "local"
+# Leave empty to automatically download Debian 12 standard template to `local`,
+# or specify an existing template on your Proxmox host:
+# lxc_template_file_id = "local:vztmpl/debian-12-standard_12.7-1_amd64.tar.zst"
+
+# 3. LXC Container Resources
+container_vm_id     = 210
+container_hostname  = "lmpr-automation"
+container_cores     = 2
+container_memory_mb = 4096
+container_swap_mb   = 1024
+container_disk_gb   = 32
+
+# 4. Static Network Configuration
+network_bridge    = "vmbr0"
+container_ip_cidr = "192.168.10.50/24"
+container_gateway = "192.168.10.1"
+dns_servers       = ["1.1.1.1", "8.8.8.8"]
+
+# 5. Container Access & Auto-Provisioning
+container_root_password = "CHANGE_ME_STRONG_PASSWORD"
+ssh_public_keys         = [
+  # "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI... your_key"
+]
+auto_provision_stack = true
+gemini_api_key       = "YOUR_GEMINI_API_KEY"
