@@ -1,0 +1,12 @@
+# Local environment variables & API keys
+.env
+.env.*
+
+# Runtime workspace / temporary patient files
+shared_workspace/
+*.log
+
+# OS / Editor files
+.DS_Store
+Thumbs.db
+~$*.docx

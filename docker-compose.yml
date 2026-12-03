@@ -1,0 +1,85 @@
+# =============================================================================
+# Podman & Docker Compatible Compose File (Podman Compose / Docker Compose v2)
+# Project: Laboratorio Clínico M.P.R. - AI-ETL Billing Document Automation
+# Stack: n8n (Orchestrator & Google Drive Watcher) + Stirling-PDF (PDF API)
+#
+# Podman Compatibility Notes:
+# 1. Uses explicit fully-qualified registry images (docker.io/...) required by
+#    Podman when short-name aliasing is strict.
+# 2. Uses named volumes (n8n_data, stirling_*) + optional local bind mounts
+#    with `:Z` SELinux relabeling support (safe on both Podman and Docker).
+# 3. Rootless Podman friendly: uses unprivileged ports (5678 and 8080) and
+#    `userns_mode: keep-id` can be enabled if using local host bind folders.
+#
+# Usage with Podman:
+#   podman compose up -d
+#   (or: podman-compose up -d)
+# =============================================================================
+
+name: lmpr-process-automation
+
+services:
+  n8n:
+    image: docker.io/n8nio/n8n:latest
+    container_name: lmpr-n8n
+    restart: unless-stopped
+    ports:
+      - "5678:5678"
+    environment:
+      - TZ=America/Bogota
+      - GENERIC_TIMEZONE=America/Bogota
+      - N8N_HOST=${N8N_HOST:-localhost}
+      - N8N_PORT=5678
+      - N8N_PROTOCOL=http
+      - WEBHOOK_URL=${WEBHOOK_URL:-http://localhost:5678/}
+      - N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS=true
+      # Allow workflows to call internal Stirling-PDF service and read local staging if needed
+      - N8N_DEFAULT_BINARY_DATA_MODE=filesystem
+      - EXECUTIONS_DATA_PRUNE=true
+      - EXECUTIONS_DATA_MAX_AGE=168
+      # Gemini API Key (can also be configured in n8n Credentials UI)
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - STIRLING_PDF_URL=http://stirling-pdf:8080
+    volumes:
+      - n8n_data:/home/node/.n8n
+      - ./shared_workspace:/data/shared:Z
+    depends_on:
+      - stirling-pdf
+    networks:
+      - lmpr-net
+
+  stirling-pdf:
+    image: docker.io/frooodle/s-pdf:latest
+    container_name: lmpr-stirling-pdf
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      - TZ=America/Bogota
+      - DOCKER_ENABLE_SECURITY=false
+      - SECURITY_ENABLELOGIN=false
+      - SYSTEM_DEFAULTLOCALE=es-ES
+      - UI_APPNAME=LMPR-Stirling-PDF
+      - INSTALL_BOOK_AND_ADVANCED_HTML_OPS=false
+    volumes:
+      - stirling_tessdata:/usr/share/tesseract-ocr/5/tessdata
+      - stirling_configs:/configs
+      - stirling_logs:/logs
+      - ./shared_workspace:/data/shared:Z
+    networks:
+      - lmpr-net
+
+volumes:
+  n8n_data:
+    name: lmpr_n8n_data
+  stirling_tessdata:
+    name: lmpr_stirling_tessdata
+  stirling_configs:
+    name: lmpr_stirling_configs
+  stirling_logs:
+    name: lmpr_stirling_logs
+
+networks:
+  lmpr-net:
+    name: lmpr-automation-net
+    driver: bridge

@@ -1,0 +1,549 @@
+{
+  "name": "LMPR - AI-ETL Organización (Fecha -> Paciente), Conciliación y Unificación PDF en Google Drive",
+  "nodes": [
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "triggerOn": "specificFolder",
+        "folderToWatch": {
+          "__rl": true,
+          "value": "REPLACE_WITH_01_BANDEJA_ENTRADA_FOLDER_ID",
+          "mode": "id"
+        },
+        "event": "fileCreated",
+        "options": {}
+      },
+      "id": "101a0001-0001-4000-8000-000000000001",
+      "name": "1. Google Drive Trigger (01_Bandeja_Entrada)",
+      "type": "n8n-nodes-base.googleDriveTrigger",
+      "typeVersion": 1,
+      "position": [
+        200,
+        340
+      ],
+      "notesInFlow": true,
+      "notes": "Monitorea nuevos PDFs subidos a /01_Bandeja_Entrada (Escaneos o Resultados Winsislab)"
+    },
+    {
+      "parameters": {
+        "operation": "download",
+        "fileId": {
+          "__rl": true,
+          "value": "={{ $json.id }}",
+          "mode": "id"
+        },
+        "options": {
+          "binaryPropertyName": "data"
+        }
+      },
+      "id": "101a0001-0002-4000-8000-000000000002",
+      "name": "2. Descargar PDF desde Google Drive",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        440,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Prepara el archivo PDF en Base64 para enviarlo a Gemini 2.5 Flash (OCR Multimodal)\nconst binaryData = items[0].binary.data;\nconst base64Pdf = binaryData.data;\nconst originalFileName = items[0].json.name || 'documento.pdf';\nconst sourceFileId = items[0].json.id;\n\nconst prompt = `Eres un auditor médico y extractor OCR experto para el Laboratorio Clínico Automatizado M.P.R.\nAnaliza el documento PDF adjunto y devuelve ÚNICAMENTE un objeto JSON válido (sin bloques markdown) con la siguiente estructura exacta:\n{\n  \"categoria_documento\": \"ORDEN_Y_CEDULA\" | \"ORDEN_MEDICA\" | \"DOCUMENTO_IDENTIDAD\" | \"RESULTADO_LABORATORIO\" | \"LOTE_MULTIPLE\",\n  \"es_lote_multipaciente\": false,\n  \"fecha_atencion\": \"YYYY-MM-DD\",\n  \"sede\": \"EJECUTIVO | OLAYA | POZON | BOCACHICA | MAHATES | TURBACO | ARJONA | CONTRIBUTIVOS | PRINCIPAL\",\n  \"consecutivo_winsislab\": \"solo dígitos si aparece en el documento, ej. 14000942 o 27140770, o vacío si no está\",\n  \"tipo_documento_paciente\": \"CC | TI | CE | RC | PA | MS | AS\",\n  \"numero_documento_paciente\": \"solo números sin puntos ni espacios, ej. 78105487\",\n  \"apellidos\": \"APELLIDOS EN MAYÚSCULAS SIN TILDES, ej. CARDENAS DIAZ\",\n  \"nombres\": \"NOMBRES EN MAYÚSCULAS SIN TILDES, ej. ATANASIO\",\n  \"apellidos_nombres_canonico\": \"APELLIDOS NOMBRES, ej. CARDENAS DIAZ ATANASIO\",\n  \"eps_cliente\": \"Nombre de la EPS o convenio, ej. COOSALUD\",\n  \"examenes_detectados\": [\n    {\n      \"nombre_original\": \"texto tal como aparece en la orden o resultado\",\n      \"nombre_normalizado\": \"nombre estándar clínico en mayúsculas (ej. HEMOGRAMA, GLUCOSA EN SUERO, CREATININA, UROANALISIS, TSH)\"\n    }\n  ],\n  \"confianza_ocr\": 0.98\n}`;\n\nreturn [{\n  json: {\n    sourceFileId,\n    originalFileName,\n    geminiPayload: {\n      contents: [\n        {\n          parts: [\n            { text: prompt },\n            {\n              inline_data: {\n                mime_type: \"application/pdf\",\n                data: base64Pdf\n              }\n            }\n          ]\n        }\n      ],\n      generationConfig: {\n        temperature: 0.0,\n        responseMimeType: \"application/json\"\n      }\n    }\n  },\n  binary: items[0].binary\n}];"
+      },
+      "id": "101a0001-0003-4000-8000-000000000003",
+      "name": "3. Preparar Payload OCR (Gemini 2.5 Flash)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        680,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={{ $env.GEMINI_API_KEY }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.geminiPayload) }}",
+        "options": {}
+      },
+      "id": "101a0001-0004-4000-8000-000000000004",
+      "name": "4. Gemini 2.5 Flash - OCR y Clasificación",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        940,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parsea la respuesta JSON de Gemini y construye la ruta de organización Fecha -> Paciente\nconst rawText = items[0].json.candidates?.[0]?.content?.parts?.[0]?.text || '{}';\nconst extracted = JSON.parse(rawText);\n\nconst fecha = extracted.fecha_atencion && /^\\d{4}-\\d{2}-\\d{2}$/.test(extracted.fecha_atencion)\n  ? extracted.fecha_atencion\n  : new Date().toISOString().slice(0, 10);\n\nconst tipoDoc = (extracted.tipo_documento_paciente || 'CC').trim().toUpperCase();\nconst numDoc = (extracted.numero_documento_paciente || 'SIN_DOC').replace(/[^0-9A-Z]/gi, '');\nconst consecutivo = (extracted.consecutivo_winsislab || '').replace(/[^0-9]/g, '');\nconst nombreCanonico = (extracted.apellidos_nombres_canonico || 'PACIENTE SIN IDENTIFICAR')\n  .normalize('NFD').replace(/[\\u0300-\\u036f]/g, '')\n  .replace(/[^A-Z0-9 ]/gi, '')\n  .replace(/\\s+/g, ' ')\n  .trim()\n  .toUpperCase();\n\n// Nombre estandarizado de la carpeta del paciente dentro de /02_En_Proceso/{YYYY-MM-DD}/\n// Incluye Tipo + NumDoc + Nombre (y Consecutivo cuando está disponible)\nconst patientFolderKey = `${tipoDoc}_${numDoc}`;\nconst patientFolderName = consecutivo\n  ? `${tipoDoc}_${numDoc}_${consecutivo}_${nombreCanonico}`\n  : `${tipoDoc}_${numDoc}_${nombreCanonico}`;\n\n// Nombre estandarizado del archivo dentro de la carpeta del paciente\nlet standardizedFileName = '01_ORDEN_Y_DOCUMENTO.pdf';\nif (extracted.categoria_documento === 'RESULTADO_LABORATORIO') {\n  standardizedFileName = '03_RESULTADO_LABORATORIO.pdf';\n} else if (extracted.categoria_documento === 'ORDEN_MEDICA') {\n  standardizedFileName = '01_ORDEN_MEDICA.pdf';\n} else if (extracted.categoria_documento === 'DOCUMENTO_IDENTIDAD') {\n  standardizedFileName = '02_DOCUMENTO_IDENTIDAD.pdf';\n}\n\n// Nombre final requerido para Facturación (y variante anti-colisión)\nconst finalBillingNameStandard = `${nombreCanonico}_${tipoDoc}_${numDoc}.pdf`;\nconst finalBillingNameCollisionSafe = consecutivo\n  ? `${nombreCanonico}_${tipoDoc}_${numDoc}_${consecutivo}.pdf`\n  : `${nombreCanonico}_${tipoDoc}_${numDoc}_${Date.now()}.pdf`;\n\nreturn [{\n  json: {\n    ...extracted,\n    fecha_carpeta: fecha,\n    tipo_doc: tipoDoc,\n    num_doc: numDoc,\n    consecutivo,\n    nombre_canonico: nombreCanonico,\n    patient_folder_key: patientFolderKey,\n    patient_folder_name: patientFolderName,\n    standardized_file_name: standardizedFileName,\n    final_billing_name_standard: finalBillingNameStandard,\n    final_billing_name_collision_safe: finalBillingNameCollisionSafe\n  },\n  binary: $('3. Preparar Payload OCR (Gemini 2.5 Flash)').item.binary\n}];"
+      },
+      "id": "101a0001-0005-4000-8000-000000000005",
+      "name": "5. Construir Ruta Organización (Fecha -> Paciente)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        340
+      ],
+      "notesInFlow": true,
+      "notes": "Genera la estructura /02_En_Proceso/{YYYY-MM-DD}/{TIPO}_{DOC}_{CONSECUTIVO}_{NOMBRE}/"
+    },
+    {
+      "parameters": {
+        "resource": "fileFolder",
+        "operation": "search",
+        "queryString": "={{ $json.fecha_carpeta }}",
+        "filter": {
+          "folderId": {
+            "__rl": true,
+            "value": "REPLACE_WITH_02_EN_PROCESO_ROOT_FOLDER_ID",
+            "mode": "id"
+          },
+          "whatToSearch": "folders"
+        },
+        "options": {}
+      },
+      "id": "101a0001-0006-4000-8000-000000000006",
+      "name": "6. Buscar/Crear Carpeta de Fecha (YYYY-MM-DD)",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        1460,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "fileFolder",
+        "operation": "search",
+        "queryString": "={{ $('5. Construir Ruta Organización (Fecha -> Paciente)').item.json.patient_folder_key }}",
+        "filter": {
+          "folderId": {
+            "__rl": true,
+            "value": "={{ $json.id }}",
+            "mode": "id"
+          },
+          "whatToSearch": "folders"
+        },
+        "options": {}
+      },
+      "id": "101a0001-0007-4000-8000-000000000007",
+      "name": "7. Buscar/Crear Carpeta del Paciente en esa Fecha",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        1720,
+        340
+      ],
+      "notesInFlow": true,
+      "notes": "Ubica la carpeta del paciente por Tipo+NumDoc dentro de la carpeta de la Fecha"
+    },
+    {
+      "parameters": {
+        "operation": "upload",
+        "name": "={{ $('5. Construir Ruta Organización (Fecha -> Paciente)').item.json.standardized_file_name }}",
+        "folderId": {
+          "__rl": true,
+          "value": "={{ $json.id }}",
+          "mode": "id"
+        },
+        "options": {}
+      },
+      "id": "101a0001-0008-4000-8000-000000000008",
+      "name": "8. Guardar Documento en Carpeta Fecha -> Paciente",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        1980,
+        340
+      ],
+      "notesInFlow": true,
+      "notes": "Guarda como 01_ORDEN_Y_DOCUMENTO.pdf o 03_RESULTADO_LABORATORIO.pdf"
+    },
+    {
+      "parameters": {
+        "resource": "fileFolder",
+        "operation": "search",
+        "queryString": "",
+        "filter": {
+          "folderId": {
+            "__rl": true,
+            "value": "={{ $('7. Buscar/Crear Carpeta del Paciente en esa Fecha').item.json.id }}",
+            "mode": "id"
+          },
+          "whatToSearch": "files"
+        },
+        "options": {}
+      },
+      "id": "101a0001-0009-4000-8000-000000000009",
+      "name": "9. Verificar Completitud en Carpeta del Paciente",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        2240,
+        340
+      ],
+      "notesInFlow": true,
+      "notes": "Lista los archivos actuales dentro de la carpeta del paciente"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false
+          },
+          "conditions": [
+            {
+              "id": "cond-complete",
+              "leftValue": "={{ $items().some(i => i.json.name.startsWith('01_')) && $items().some(i => i.json.name.startsWith('03_')) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ]
+        }
+      },
+      "id": "101a0001-0010-4000-8000-000000000010",
+      "name": "10. ¿Están Escaneo (Orden+ID) y Resultado?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        2500,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={{ $env.GEMINI_API_KEY }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.reconciliationPromptPayload) }}",
+        "options": {}
+      },
+      "id": "101a0001-0011-4000-8000-000000000011",
+      "name": "11. Gemini 2.5 Flash - Conciliación Orden vs Resultado",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2780,
+        220
+      ],
+      "notesInFlow": true,
+      "notes": "Verifica que el ID coincida y que 100% de los exámenes de la Orden estén en el Resultado"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false
+          },
+          "conditions": [
+            {
+              "id": "cond-approved",
+              "leftValue": "={{ JSON.parse($json.candidates[0].content.parts[0].text).reconciliation_status }}",
+              "rightValue": "APPROVED",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ]
+        }
+      },
+      "id": "101a0001-0012-4000-8000-000000000012",
+      "name": "12. ¿Conciliación 100% Aprobada?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        3040,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.STIRLING_PDF_URL || 'http://stirling-pdf:8080' }}/api/v1/general/merge-pdfs",
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "fileInput",
+              "inputDataFieldName": "file_orden_cedula"
+            },
+            {
+              "parameterType": "formBinaryData",
+              "name": "fileInput",
+              "inputDataFieldName": "file_resultado"
+            },
+            {
+              "name": "sortType",
+              "value": "orderProvided"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "101a0001-0013-4000-8000-000000000013",
+      "name": "13. Stirling-PDF: Unificar (Orden + ID + Resultado)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3320,
+        120
+      ],
+      "notesInFlow": true,
+      "notes": "Une en un solo archivo PDF manteniendo el orden exigido para facturación"
+    },
+    {
+      "parameters": {
+        "resource": "fileFolder",
+        "operation": "search",
+        "queryString": "={{ $('5. Construir Ruta Organización (Fecha -> Paciente)').item.json.final_billing_name_standard }}",
+        "filter": {
+          "folderId": {
+            "__rl": true,
+            "value": "REPLACE_WITH_03_FACTURACION_CONSOLIDADA_FOLDER_ID",
+            "mode": "id"
+          },
+          "whatToSearch": "files"
+        },
+        "options": {}
+      },
+      "id": "101a0001-0014-4000-8000-000000000014",
+      "name": "14. Control Anti-Colisión en Carpeta Facturación",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        3580,
+        120
+      ],
+      "notesInFlow": true,
+      "notes": "Verifica si ya existe APELLIDOS NOMBRES_TIPO_NUM.pdf (2da visita del mismo paciente)"
+    },
+    {
+      "parameters": {
+        "operation": "upload",
+        "name": "={{ $json.id ? $('5. Construir Ruta Organización (Fecha -> Paciente)').item.json.final_billing_name_collision_safe : $('5. Construir Ruta Organización (Fecha -> Paciente)').item.json.final_billing_name_standard }}",
+        "folderId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_03_FACTURACION_CONSOLIDADA_FOLDER_ID",
+          "mode": "id"
+        },
+        "options": {}
+      },
+      "id": "101a0001-0015-4000-8000-000000000015",
+      "name": "15. Subir PDF Consolidado Final (Sin Colisión)",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        3860,
+        120
+      ],
+      "notesInFlow": true,
+      "notes": "Guarda APELLIDOS NOMBRES_TIPO_NUM.pdf (o agrega _CONSECUTIVO si ya existía)"
+    },
+    {
+      "parameters": {
+        "operation": "upload",
+        "name": "=MOTIVO_REVISION_{{ $('5. Construir Ruta Organización (Fecha -> Paciente)').item.json.patient_folder_name }}.txt",
+        "folderId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_04_REVISION_EXCEPCIONES_FOLDER_ID",
+          "mode": "id"
+        },
+        "options": {}
+      },
+      "id": "101a0001-0016-4000-8000-000000000016",
+      "name": "16. Mover a 04_Revision_Excepciones (Glosa Preventiva)",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        3320,
+        340
+      ],
+      "notesInFlow": true,
+      "notes": "Envía a carpeta de excepciones cuando falta un examen en el resultado o no coincide el ID"
+    }
+  ],
+  "connections": {
+    "1. Google Drive Trigger (01_Bandeja_Entrada)": {
+      "main": [
+        [
+          {
+            "node": "2. Descargar PDF desde Google Drive",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "2. Descargar PDF desde Google Drive": {
+      "main": [
+        [
+          {
+            "node": "3. Preparar Payload OCR (Gemini 2.5 Flash)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "3. Preparar Payload OCR (Gemini 2.5 Flash)": {
+      "main": [
+        [
+          {
+            "node": "4. Gemini 2.5 Flash - OCR y Clasificación",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "4. Gemini 2.5 Flash - OCR y Clasificación": {
+      "main": [
+        [
+          {
+            "node": "5. Construir Ruta Organización (Fecha -> Paciente)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5. Construir Ruta Organización (Fecha -> Paciente)": {
+      "main": [
+        [
+          {
+            "node": "6. Buscar/Crear Carpeta de Fecha (YYYY-MM-DD)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "6. Buscar/Crear Carpeta de Fecha (YYYY-MM-DD)": {
+      "main": [
+        [
+          {
+            "node": "7. Buscar/Crear Carpeta del Paciente en esa Fecha",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "7. Buscar/Crear Carpeta del Paciente en esa Fecha": {
+      "main": [
+        [
+          {
+            "node": "8. Guardar Documento en Carpeta Fecha -> Paciente",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "8. Guardar Documento en Carpeta Fecha -> Paciente": {
+      "main": [
+        [
+          {
+            "node": "9. Verificar Completitud en Carpeta del Paciente",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "9. Verificar Completitud en Carpeta del Paciente": {
+      "main": [
+        [
+          {
+            "node": "10. ¿Están Escaneo (Orden+ID) y Resultado?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "10. ¿Están Escaneo (Orden+ID) y Resultado?": {
+      "main": [
+        [
+          {
+            "node": "11. Gemini 2.5 Flash - Conciliación Orden vs Resultado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "11. Gemini 2.5 Flash - Conciliación Orden vs Resultado": {
+      "main": [
+        [
+          {
+            "node": "12. ¿Conciliación 100% Aprobada?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "12. ¿Conciliación 100% Aprobada?": {
+      "main": [
+        [
+          {
+            "node": "13. Stirling-PDF: Unificar (Orden + ID + Resultado)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "16. Mover a 04_Revision_Excepciones (Glosa Preventiva)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "13. Stirling-PDF: Unificar (Orden + ID + Resultado)": {
+      "main": [
+        [
+          {
+            "node": "14. Control Anti-Colisión en Carpeta Facturación",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "14. Control Anti-Colisión en Carpeta Facturación": {
+      "main": [
+        [
+          {
+            "node": "15. Subir PDF Consolidado Final (Sin Colisión)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Bogota"
+  }
+}
