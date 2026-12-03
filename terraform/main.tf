@@ -130,6 +130,11 @@ resource "terraform_data" "provision_podman_stack" {
       "GEMINI_API_KEY=${var.gemini_api_key}",
       "EOF",
       "chmod 600 /opt/lmpr-automation/.env",
+      # Keep Podman's DNS server (aardvark-dns) alive after SSH logout and start it at boot.
+      "loginctl enable-linger root",
+      "mkdir -p /etc/systemd/system/podman-restart.service.d",
+      "printf '[Unit]\\nWants=user@0.service\\nAfter=user@0.service\\n[Service]\\nEnvironment=XDG_RUNTIME_DIR=/run/user/0\\n' > /etc/systemd/system/podman-restart.service.d/dns.conf",
+      "systemctl daemon-reload",
       "cd /opt/lmpr-automation && { podman-compose down || true; }",
       # netavark leaves old port-forward rules behind on 'down'; flush them so they
       # do not shadow the new container address. This LXC runs only this stack.
