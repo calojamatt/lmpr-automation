@@ -23,15 +23,14 @@ resource "proxmox_virtual_environment_container" "lmpr_automation" {
   start_on_boot = true
   unprivileged  = true
 
-  # Nesting + keyctl are required to run Podman containers inside an LXC container
+  # Nesting is needed for Podman. keyctl is omitted: API tokens may not set it.
   features {
     nesting = true
-    keyctl  = true
   }
 
   operating_system {
     template_file_id = local.template_id
-    type             = "debian"
+    type             = var.container_os_type
   }
 
   cpu {
@@ -98,7 +97,10 @@ resource "terraform_data" "provision_podman_stack" {
       "export DEBIAN_FRONTEND=noninteractive",
       "apt-get update -y",
       "apt-get install -y podman podman-compose curl ca-certificates fuse-overlayfs slirp4netns",
-      "mkdir -p /opt/lmpr-automation/shared_workspace"
+      "mkdir -p /opt/lmpr-automation/shared_workspace",
+      # Ubuntu 24.04's name-only (flags=unconfined) AppArmor profiles for podman/crun
+      # deny sockets inside an LXC container, so unload them.
+      "for p in podman crun; do ln -sf /etc/apparmor.d/$p /etc/apparmor.d/disable/; apparmor_parser -R /etc/apparmor.d/$p 2>/dev/null || true; done"
     ]
   }
 
@@ -120,7 +122,19 @@ resource "terraform_data" "provision_podman_stack" {
       "GEMINI_API_KEY=${var.gemini_api_key}",
       "EOF",
       "chmod 600 /opt/lmpr-automation/.env",
+      "cd /opt/lmpr-automation && { podman-compose down || true; }",
+      # netavark leaves old port-forward rules behind on 'down'; flush them so they
+      # do not shadow the new container address. This LXC runs only this stack.
+      "for c in $(iptables -t nat -S | awk '/^-N NETAVARK-DN-/{print $2}'); do iptables -t nat -F $c; done",
       "cd /opt/lmpr-automation && podman-compose up -d"
+    ]
+  }
+
+  # Separate step so its output is not hidden by the sensitive .env values.
+  # podman-compose exits 0 even when containers fail, so check health here.
+  provisioner "remote-exec" {
+    inline = [
+      "for i in $(seq 1 30); do curl -sf -m 5 http://${local.container_ip}:5678/healthz && exit 0; sleep 10; done; podman ps -a; exit 1"
     ]
   }
 }

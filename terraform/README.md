@@ -1,13 +1,13 @@
 # Terraform Deployment for Proxmox VE (`192.168.10.5:8006`)
 
-This folder contains the Terraform Infrastructure-as-Code (IaC) configuration to provision an unprivileged **Debian 12 LXC Container** (with `nesting` and `keyctl` enabled for Podman) on your Proxmox VE host (`https://192.168.10.5:8006/`) using a **Static IP and Gateway**, and automatically deploy the **n8n + Stirling-PDF** stack.
+This folder contains the Terraform Infrastructure-as-Code (IaC) configuration to provision an unprivileged **Ubuntu 24.04 LXC Container** (with `nesting` enabled for Podman) on your Proxmox VE host (`https://192.168.10.5:8006/`) using a **Static IP and Gateway**, and automatically deploy the **n8n + Stirling-PDF** stack.
 
 ## Files Included
 
 * `versions.tf` — Configures the `bpg/proxmox` provider.
 * `variables.tf` — Parameterizes Proxmox node, storage pools, CPU/RAM/disk, static IP/CIDR, gateway, bridge, and credentials.
-* `main.tf` — Downloads the Debian 12 LXC template (if needed), creates the LXC container with static IP + gateway, installs `podman` and `podman-compose`, copies `docker-compose.yml` and `n8n_workflow_google_drive_lmpr.json` into `/opt/lmpr-automation`, and starts the containers.
-* `outputs.tf` — Outputs the LXC VMID, static IP, n8n URL (`http://<IP>:5678`), and Stirling-PDF URL (`http://<IP>:8080`).
+* `main.tf` — Uses the existing Ubuntu 24.04 LXC template (or downloads Debian 12 if none is set), creates the LXC container with static IP + gateway, installs `podman` and `podman-compose`, copies `docker-compose.yml` and `n8n_workflow_google_drive_lmpr.json` into `/opt/lmpr-automation`, and starts the containers.
+* `outputs.tf` — Outputs the LXC VMID, static IP, and n8n URL (`http://<IP>:5678`). Stirling-PDF is not published; n8n reaches it at `http://stirling-pdf:8080`.
 * `terraform.tfvars.example` — Template for your local `terraform.tfvars` file.
 
 ## Usage

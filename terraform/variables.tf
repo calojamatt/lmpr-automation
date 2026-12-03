@@ -53,7 +53,7 @@ variable "proxmox_node_name" {
 variable "datastore_id" {
   description = "Proxmox storage pool for container rootfs (e.g. local-lvm, local-zfs)"
   type        = string
-  default     = "local-lvm"
+  default     = "pve3-thin"
 }
 
 variable "template_datastore_id" {
@@ -65,7 +65,13 @@ variable "template_datastore_id" {
 variable "lxc_template_file_id" {
   description = "Existing LXC template volume ID (e.g. 'local:vztmpl/debian-12-standard_12.7-1_amd64.tar.zst'). Leave empty to auto-download Debian 12 template."
   type        = string
-  default     = ""
+  default     = "local:vztmpl/ubuntu-24.04-standard_24.04-2_amd64.tar.zst"
+}
+
+variable "container_os_type" {
+  description = "OS type of the LXC template (ubuntu, debian, ...)"
+  type        = string
+  default     = "ubuntu"
 }
 
 variable "lxc_template_url" {
@@ -81,7 +87,7 @@ variable "lxc_template_url" {
 variable "container_vm_id" {
   description = "Proxmox CT ID (VMID) for the LXC container"
   type        = number
-  default     = 210
+  default     = 226
 }
 
 variable "container_hostname" {
@@ -129,7 +135,7 @@ variable "network_bridge" {
 variable "container_ip_cidr" {
   description = "Static IPv4 address with CIDR mask for the container (e.g. 192.168.10.50/24)"
   type        = string
-  default     = "192.168.10.50/24"
+  default     = "192.168.10.226/24"
 }
 
 variable "container_gateway" {

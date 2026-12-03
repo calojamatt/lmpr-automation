@@ -8,7 +8,7 @@
 #    Podman when short-name aliasing is strict.
 # 2. Uses named volumes (n8n_data, stirling_*) + optional local bind mounts
 #    with `:Z` SELinux relabeling support (safe on both Podman and Docker).
-# 3. Rootless Podman friendly: uses unprivileged ports (5678 and 8080) and
+# 3. Rootless Podman friendly: uses an unprivileged port (5678) and
 #    `userns_mode: keep-id` can be enabled if using local host bind folders.
 #
 # Usage with Podman:
@@ -22,7 +22,7 @@ services:
   n8n:
     image: docker.io/n8nio/n8n:latest
     container_name: lmpr-n8n
-    restart: unless-stopped
+    restart: always
     ports:
       - "5678:5678"
     environment:
@@ -51,9 +51,8 @@ services:
   stirling-pdf:
     image: docker.io/frooodle/s-pdf:latest
     container_name: lmpr-stirling-pdf
-    restart: unless-stopped
-    ports:
-      - "8080:8080"
+    restart: always
+    # No published port: only reachable by n8n on lmpr-net (login is disabled)
     environment:
       - TZ=America/Bogota
       - DOCKER_ENABLE_SECURITY=false

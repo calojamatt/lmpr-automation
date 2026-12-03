@@ -16,14 +16,15 @@ proxmox_api_token = "root@pam!terraform=00000000-0000-0000-0000-000000000000"
 # proxmox_password = "YOUR_PROXMOX_PASSWORD"
 
 # 2. Proxmox Storage Pools
-datastore_id          = "local-lvm"
+datastore_id          = "pve3-thin"
 template_datastore_id = "local"
-# Leave empty to automatically download Debian 12 standard template to `local`,
-# or specify an existing template on your Proxmox host:
-# lxc_template_file_id = "local:vztmpl/debian-12-standard_12.7-1_amd64.tar.zst"
+# Existing template on the Proxmox host. Set to "" to download Debian 12 instead
+# (then also set container_os_type = "debian").
+lxc_template_file_id = "local:vztmpl/ubuntu-24.04-standard_24.04-2_amd64.tar.zst"
+container_os_type    = "ubuntu"
 
 # 3. LXC Container Resources
-container_vm_id     = 210
+container_vm_id     = 226
 container_hostname  = "lmpr-automation"
 container_cores     = 2
 container_memory_mb = 4096
@@ -32,7 +33,7 @@ container_disk_gb   = 32
 
 # 4. Static Network Configuration
 network_bridge    = "vmbr0"
-container_ip_cidr = "192.168.10.50/24"
+container_ip_cidr = "192.168.10.226/24"
 container_gateway = "192.168.10.1"
 dns_servers       = ["1.1.1.1", "8.8.8.8"]
 
