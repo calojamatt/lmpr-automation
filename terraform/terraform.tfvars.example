@@ -44,3 +44,7 @@ ssh_public_keys         = [
 ]
 auto_provision_stack = true
 gemini_api_key       = "YOUR_GEMINI_API_KEY"
+
+# 6. HTTPS (optional). Requires a DNS A record and, inside the container,
+# /root/.secrets/ovh.ini with OVH API keys. See README.md.
+n8n_domain = ""

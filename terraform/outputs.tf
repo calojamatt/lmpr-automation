@@ -10,5 +10,5 @@ output "container_ip" {
 
 output "n8n_url" {
   description = "URL to access the n8n Web UI"
-  value       = "http://${local.container_ip}:5678"
+  value       = local.n8n_url
 }

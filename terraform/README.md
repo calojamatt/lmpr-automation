@@ -29,3 +29,14 @@ This folder contains the Terraform Infrastructure-as-Code (IaC) configuration to
    ```bash
    terraform apply
    ```
+
+## HTTPS with Let's Encrypt (optional)
+
+1. Add a DNS `A` record for your hostname pointing to the container IP.
+2. Create an OVH API token limited to `GET /domain/zone/` and `GET/PUT/POST/DELETE /domain/zone/<domain>/*`.
+3. After the container exists, save it there as `/root/.secrets/ovh.ini` (`chmod 600`):
+   `dns_ovh_endpoint`, `dns_ovh_application_key`, `dns_ovh_application_secret`, `dns_ovh_consumer_key`.
+4. Set `n8n_domain` in `terraform.tfvars` and run `terraform apply`.
+
+nginx serves `https://<n8n_domain>` and n8n listens on `127.0.0.1:5678` only.
+A rebuilt container needs `ovh.ini` recreated.

@@ -1,0 +1,7 @@
+# OVH API credentials for certbot (DNS-01). Copy to the container, NOT into the repo:
+#   /root/.secrets/ovh.ini   (directory chmod 700, file chmod 600)
+# Create the keys at https://eu.api.ovh.com/createToken/ (ovh-eu covers Spain).
+dns_ovh_endpoint = ovh-eu
+dns_ovh_application_key = YOUR_APPLICATION_KEY
+dns_ovh_application_secret = YOUR_APPLICATION_SECRET
+dns_ovh_consumer_key = YOUR_CONSUMER_KEY

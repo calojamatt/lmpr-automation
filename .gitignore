@@ -26,3 +26,6 @@ override.tf.json
 .terraformrc
 terraform.rc
 *tfplan*
+
+# Real OVH API keys (only ovh.ini.example is committed)
+ovh.ini

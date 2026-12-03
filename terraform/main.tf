@@ -1,5 +1,8 @@
 locals {
   container_ip = split("/", var.container_ip_cidr)[0]
+  https        = var.n8n_domain != ""
+  n8n_url      = local.https ? "https://${var.n8n_domain}/" : "http://${local.container_ip}:5678/"
+  n8n_health   = "http://${local.https ? "127.0.0.1" : local.container_ip}:5678/healthz"
   template_id  = var.lxc_template_file_id != "" ? var.lxc_template_file_id : proxmox_virtual_environment_download_file.debian_12_lxc[0].id
 }
 
@@ -80,7 +83,8 @@ resource "terraform_data" "provision_podman_stack" {
 
   triggers_replace = [
     proxmox_virtual_environment_container.lmpr_automation.id,
-    filesha256("${path.module}/../docker-compose.yml")
+    filesha256("${path.module}/../docker-compose.yml"),
+    var.n8n_domain
   ]
 
   connection {
@@ -117,8 +121,12 @@ resource "terraform_data" "provision_podman_stack" {
   provisioner "remote-exec" {
     inline = [
       "cat <<EOF > /opt/lmpr-automation/.env",
-      "N8N_HOST=${local.container_ip}",
-      "WEBHOOK_URL=http://${local.container_ip}:5678/",
+      "N8N_HOST=${local.https ? var.n8n_domain : local.container_ip}",
+      "WEBHOOK_URL=${local.n8n_url}",
+      "N8N_EDITOR_BASE_URL=${local.n8n_url}",
+      "N8N_PROTOCOL=${local.https ? "https" : "http"}",
+      "N8N_PROXY_HOPS=${local.https ? 1 : 0}",
+      "N8N_BIND=${local.https ? "127.0.0.1" : "0.0.0.0"}",
       "GEMINI_API_KEY=${var.gemini_api_key}",
       "EOF",
       "chmod 600 /opt/lmpr-automation/.env",
@@ -134,7 +142,37 @@ resource "terraform_data" "provision_podman_stack" {
   # podman-compose exits 0 even when containers fail, so check health here.
   provisioner "remote-exec" {
     inline = [
-      "for i in $(seq 1 30); do curl -sf -m 5 http://${local.container_ip}:5678/healthz && exit 0; sleep 10; done; podman ps -a; exit 1"
+      "for i in $(seq 1 30); do curl -sf -m 5 ${local.n8n_health} && exit 0; sleep 10; done; podman ps -a; exit 1"
     ]
+  }
+}
+
+# nginx + Let's Encrypt for var.n8n_domain (skipped when the domain is empty)
+resource "terraform_data" "https" {
+  count      = var.auto_provision_stack && local.https ? 1 : 0
+  depends_on = [terraform_data.provision_podman_stack]
+
+  triggers_replace = [
+    proxmox_virtual_environment_container.lmpr_automation.id,
+    var.n8n_domain,
+    filesha256("${path.module}/https.sh")
+  ]
+
+  connection {
+    type        = "ssh"
+    host        = local.container_ip
+    user        = "root"
+    password    = var.container_root_password
+    private_key = fileexists(pathexpand(var.ssh_private_key_path)) ? file(pathexpand(var.ssh_private_key_path)) : null
+    timeout     = "5m"
+  }
+
+  provisioner "file" {
+    source      = "${path.module}/https.sh"
+    destination = "/opt/lmpr-automation/https.sh"
+  }
+
+  provisioner "remote-exec" {
+    inline = ["sh /opt/lmpr-automation/https.sh '${var.n8n_domain}'"]
   }
 }

@@ -184,3 +184,9 @@ variable "gemini_api_key" {
   default     = ""
   sensitive   = true
 }
+
+variable "n8n_domain" {
+  description = "Hostname for HTTPS access to n8n (Let's Encrypt, OVH DNS-01). Empty = plain HTTP."
+  type        = string
+  default     = ""
+}
