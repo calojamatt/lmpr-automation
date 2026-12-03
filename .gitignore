@@ -29,3 +29,6 @@ terraform.rc
 
 # Real OVH API keys (only ovh.ini.example is committed)
 ovh.ini
+
+# Google OAuth client secrets
+client_secret*.json

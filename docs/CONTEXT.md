@@ -30,15 +30,32 @@ Focus: no manual renaming/merging, automated order-vs-result reconciliation, no 
 - `podman-compose` exits 0 on failure, so provisioning checks n8n's health endpoint.
 - Stirling-PDF login is disabled, so its port is not published.
 
+- Podman's DNS needs `loginctl enable-linger root` and the `podman-restart.service.d/dns.conf` drop-in.
+  If containers get `EAI_AGAIN`, check `pgrep aardvark-dns`.
+
 ## Secrets (never in git)
 - `terraform/terraform.tfvars`, `terraform.tfstate*`, `tfplan`
 - `/root/.secrets/ovh.ini` on the container
 - The temporary Proxmox token `root@pam!lmpr-terraform` no longer authenticates. A full
   `terraform plan/apply` needs a new one.
 
+## Google Drive folders (inside `LMPR_Facturacion`)
+| Folder | ID |
+|---|---|
+| `01_Bandeja_Entrada` | `1NtJrmUlyk1igbwQuBQTojqHODv9NSX78` |
+| `02_En_Proceso` | `1CKy8r52wxtBrJRVQGA3WgvPmsxP8bjsE` |
+| `03_Facturacion_Consolidada` | `1tWhqj0fH24J1L5cdgNFfDe3h0zWChmI5` |
+| `04_Revision_Excepciones` | `1PbjFCTb-P-4OVWha1sayJ-zcneiltfdg` |
+
+n8n credentials: `Google Drive account`, `Google Gemini(PaLM) Api account`.
+
 ## Open items
-- n8n workflow JSON not imported or tested; needs Google Drive OAuth and folder IDs.
-- No AI key. Do not send real patient data to an AI service before checking data terms and Law 1581.
+- The imported workflow never creates date/patient folders, builds the reconciliation request,
+  downloads files to merge, moves processed files or splits batches.
+- Workflow imported but inactive and untested. Next: rebuild in stages (stage 1: inbox -> extract -> file
+  by date/patient) with fake test documents. Awaiting user go-ahead.
+- Google OAuth app is in Testing: reconnect every 7 days.
+- Gemini credential added (use dummy data only). Check the current model name. Do not send real patient data to an AI service before checking data terms and Law 1581.
 - n8n editor live-update connection over HTTPS not verified.
 - TagUI script untested; Winsislab export method unknown.
 - Time and cost savings in the reports are estimates, not measurements.

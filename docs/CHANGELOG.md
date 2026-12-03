@@ -4,6 +4,21 @@ Newest first. Add an entry for every change.
 
 ## 2026-12-03
 
+### n8n and Google Drive setup
+- n8n license activated; API key, Google Drive and Gemini credentials created by the user.
+- Imported the repo workflow (inactive). Review: it is incomplete and must be rebuilt.
+- Created Drive folders `LMPR_Facturacion/01..04` with a temporary workflow.
+- Git now ignores `client_secret*.json`.
+- Created a Google Cloud project and enabled the Drive API (done by the user in Cloud Shell).
+- Added `docs/N8N_GOOGLE_SETUP.md`.
+
+### Fix: containers could not resolve names (n8n license activation timed out)
+- Cause: `aardvark-dns` stopped when the provisioning SSH session ended, and did not start at boot.
+- On the container: `loginctl enable-linger root`, added
+  `/etc/systemd/system/podman-restart.service.d/dns.conf`, rebooted twice and restarted the services once.
+- Same steps added to `terraform/main.tf` (validated, not re-applied).
+- Verified after reboot: license server and `stirling-pdf` reachable from n8n.
+
 ### Documentation
 - Committed and pushed the HTTPS changes and documentation (confirmed there is no real patient data).
 - Added `docs/` (context, change log, HTTPS guide, conversation exports).
