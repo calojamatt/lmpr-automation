@@ -49,11 +49,67 @@ Focus: no manual renaming/merging, automated order-vs-result reconciliation, no 
 
 n8n credentials: `Google Drive account`, `Google Gemini(PaLM) Api account`.
 
+## Real sample findings (2026-12-15, from `original_docs/`, 2 visits)
+- Today's file naming: scan `<code>.pdf`, Winsislab result `<code>-1.pdf`, final
+  `<LASTNAMES FIRSTNAMES>_<TYPE>_<NUMBER>.pdf`.
+- **Scan**: 2 image-only pages (no text), about 0.7 MB: the medical order and the ID copy. They come as one
+  file per patient, so the To-Be "separate ID document" is page 2 of the same scan.
+- **Winsislab result**: 1 page, made by "Microsoft: Print To PDF", with real text. Same layout as the
+  portal PDF below (`Nombre`, `Documento`, `Codigo`, `Entidad`, `Fecha Ingreso`, exams with values).
+  `Codigo` equals the file code, so it is the consecutivo. It has the name and number but **no document type**.
+- **Final** = scan pages 1-2 (same images) + the result page (same text), no changes. A plain merge.
+- The document type (CC, TI...) therefore comes only from the scanned ID copy or order (needs OCR/AI).
+- **Scan page 1** is a printed "ORDENES EXTERNAS" form from the provider system, small on a mostly blank
+  A4 and slightly skewed. It has "INFORMACION DEL PACIENTE" (name, `<TYPE>: <number>` next to the name, birth
+  date, sex, order date, diagnoses, contract), a procedure number, and a table of ordered exams with a CUPS code,
+  description and quantity. The consecutivo is **handwritten** (rotated) at the top right.
+- Document types: the user says CC, RC, TI, PA and CE occur; others may exist.
+- **Decisions (user, 2026-12-15):** folder and file dates use the **system date** (America/Bogota), not dates
+  printed on documents. The handwritten consecutivo is not always in the same place, so it is **not** read from
+  the scan. Checks are only: name, document number, document type, codigo. **Exams are not compared.**
+- Pairing key (older note): the user's decision is to name scans temporarily by **document number** (read from page 1) and
+  take the consecutivo from the result's `Codigo`. The result's `Fecha Ingreso` is **not** the order date (they
+  differ), so dates cannot be used to pair. Repeat patients (same number) need another tie-breaker, e.g. the
+  handwritten consecutivo or the closest date; ambiguous cases go to exceptions.
+- OCR risk: the scanned number must be cross-checked against the result's `Documento`.
+- The user thinks the ID copy is page 2 of the same file; scans with more pages are unlikely but possible.
+- Ordered exams carry CUPS codes and long descriptions, results use Winsislab names: matching needs the AI/synonym step.
+- Consequences: results can be parsed for free; scans are the only AI cost; pair by consecutivo or
+  document number, not by type.
+
+## Patient portal result PDF layout
+Source: a separate app where patients download their results, **not** Winsislab. Whether Winsislab's own
+export has the same layout, and whether billing may use the portal, is not confirmed.
+JasperReports, real text (no OCR needed). Every page analysed has a header: `Nombre`, `Documento`, `Codigo`
+(8 digits, not confirmed to be the consecutivo), `Medico`, `Entidad`, `Edad / Sexo`, `Fecha Ingreso`,
+`Fecha Impresion`. No document type was found. Exam lines look like `name....: value unit`, under section headings.
+Results are served by a web portal (`resultados.laboratoriompr.com.co`).
+
 ## Open items
+- Result text: header labels and values are stored in separate blocks, so n8n's "Extract From File" and
+  Stirling's text conversion return scrambled text. Use Stirling `convert/pdf/html` (rebuilds the layout) and
+  parse label/value cells. Verified on 2 real results. Winsislab exports from other sources may differ.
+- Google Drive credential must be reconnected (7-day expiry while the OAuth app is in Testing). Publishing the
+  app ("In production") should stop the expiry, at the cost of the "unverified app" warning. Not done.
+- Stage 1/2 (new design) passed an end-to-end test with invented documents on 2026-12-15 (pairs merged,
+  name mismatch and ambiguity sent to review, result without scan waits, invalid type to `04`, broken file
+  retried). Still untested: quarantine after 10 attempts and repeat-visit naming (`_<codigo>`).
+  Real scans have never been read by the AI; accuracy is unknown.
+- Stage 1 requires `tipo_doc`, so real results would go to exceptions. Match by document + consecutivo
+  and take the type from the scan.
 - The imported workflow never creates date/patient folders, builds the reconciliation request,
   downloads files to merge, moves processed files or splits batches.
-- Workflow imported but inactive and untested. Next: rebuild in stages (stage 1: inbox -> extract -> file
-  by date/patient) with fake test documents. Awaiting user go-ahead.
+- Stage 1 (`n8n_workflow_stage1.json`) tested, inactive. Takes one PDF per minute. Files lacking date,
+  document, consecutivo or type, or with several patients, go to exceptions.
+- Not covered by the test: second visit, same file name twice, scanned images, multi-page scans, batches.
+- Stage 2 (`n8n_workflow_stage2.json`) tested, inactive. Merges order + ID + result into
+  `03_Facturacion_Consolidada/<date>/`. Exam matching is not validated on real documents.
+- Stage 2 now checks exams before merging. A visit that already has an output is not re-merged. Documents
+  of an exception stay in `02_En_Proceso`; filing a corrected result re-evaluates it.
+- Gemini free tier: 20 requests per day per model; a visit needs 4. Real use needs a paid tier or a
+  local model (4,200 patients/month is about 560 requests/day).
+- Pending tests: approved synonym case (visit 99000004), quarantine. Next: stage 4 (split batches).
+- The first imported workflow is incomplete; do not activate it.
 - Google OAuth app is in Testing: reconnect every 7 days.
 - Gemini credential added (use dummy data only). Check the current model name. Do not send real patient data to an AI service before checking data terms and Law 1581.
 - n8n editor live-update connection over HTTPS not verified.
