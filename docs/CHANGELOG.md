@@ -2,6 +2,22 @@
 
 Newest first. Add an entry for every change.
 
+## 2026-12-23
+
+### Invented test documents (outside the repository)
+- Five invented PDFs in `D:\Desarrollos\lmpr-test-docs`: a matching pair, a pair with different names, and a result without
+  a scan. Results are text PDFs; scans are image-only with 2 pages.
+- Checked with the real Stirling-PDF and the stage 1 parser: all results read correctly, scans detected as scans.
+  Not yet sent to Gemini or Google Drive.
+
+### Windows host configured
+- DNS: the user changed the `n8n.dytsas.cloud` A record in OVH from `192.168.10.226` to `192.168.10.54` (Windows host).
+  Checked at the OVH name server; the site opens by name over HTTPS.
+- n8n on the Windows host: owner account created, Gemini and Google Drive credentials saved, Google sign-in done, both
+  workflows imported with the install script. Both are off; nothing has been processed.
+- This is a test machine (user, 2026-12-23), so the weekly certificate renewal task and Docker start at sign-in are left
+  out on purpose. Not done yet: test with invented documents.
+
 ## 2026-12-22
 
 ### Install script extended to n8n configuration and activation
