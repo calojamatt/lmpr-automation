@@ -22,6 +22,16 @@ Focus: no manual renaming/merging, automated order-vs-result reconciliation, no 
 | Services | rootful Podman: `lmpr-n8n` (127.0.0.1:5678 behind nginx), `lmpr-stirling-pdf` (internal only) |
 | Code on the container | `/opt/lmpr-automation` |
 
+**Windows host (2026-12-22, being set up):** Docker Desktop, code in `D:\Desarrollos\lmpr-automation`, `ovh.ini` in
+`D:\Desarrollos\lmpr-secrets`. Runs n8n, Stirling-PDF and nginx with its own certificate (expires 2027-03-22).
+DNS still points to the Proxmox container, so other computers do not use this host yet. Its address is DHCP
+(Wi-Fi `192.168.10.54` that day). Pending: DNS switch, address reservation, scheduled certificate renewal,
+start at boot, n8n configuration.
+
+- One `docker-compose.yml` for both hosts (user decision). Its `nginx` service has the `https` profile, enabled by
+  `COMPOSE_PROFILES=https` in `.env` on Windows only; Proxmox has its own nginx on 80/443. Not yet checked that the
+  server's `podman-compose` version honours profiles: check before deploying this file there.
+
 ## Decisions and workarounds
 - No `keyctl` feature: Proxmox does not let an API token set it, and the stack runs without it.
 - `podman` and `crun` AppArmor profiles (flags=unconfined) are unloaded inside the LXC; they denied sockets.

@@ -16,6 +16,29 @@ and workflows were tested on Ubuntu 24.04 with rootful Podman.
   (see `N8N_GOOGLE_SETUP.md`), and a Gemini API key on a **paid** plan before real patient data is used.
 - Never commit `.env`, `ovh.ini`, `client_secret*.json` or the encryption key.
 
+## Quick way: guided script (Docker Desktop)
+
+`scripts/install-windows.ps1` installs what n8n needs, configures n8n and turns the automation on, asking for input when
+needed. From the project folder, in a normal PowerShell window:
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\install-windows.ps1
+```
+| Script step | What it does |
+|---|---|
+| 1 to 6 | Sections 1 to 6 below: Docker, project, `.env`, containers, DNS check, HTTPS and weekly certificate renewal |
+| 7 | Checks that Docker Desktop starts with Windows |
+| 8 | Owner account and Google sign-in (both in the browser), Gemini and Google Drive credentials, imports both workflows |
+| 9 | Turns the workflows on, only after you confirm |
+
+- Have ready: OVH API keys, Gemini API key, Google OAuth client ID and secret (`N8N_GOOGLE_SETUP.md`).
+- On a new PC, first download the project as in section 2, or copy only this script: it will offer to clone the repository.
+- It can be run again at any time; finished steps are detected and kept. `-FromStep 8` starts at a given script step.
+- Step 8 needs the DNS record to point to this PC, because Google returns to the public name after the sign-in.
+- Credentials are saved with the ids the workflow files already use, so no node has to be edited.
+- By hand: Docker Desktop terms and restart, DNS record in OVH, address reservation in the router, and saving the
+  encryption key in a password manager. Licence key: n8n, Settings, Usage and plan.
+- Test first with invented documents (section 9). Podman and Hyper-V users follow the manual steps.
+
 ## 1. Choose the container tool
 
 | Option | When | Notes |
@@ -99,26 +122,46 @@ In the OVH DNS zone, point the `A` record of the chosen name to the Windows host
 Only one machine can use the name: switch the old server off or remove its record first.
 Check with `nslookup n8n.dytsas.cloud`.
 
-## 6. HTTPS (untested on Windows)
+## 6. HTTPS (tested on Windows with Docker Desktop only)
 
 The certificate uses Let's Encrypt DNS-01 with the OVH API, so no port is opened to the internet
 (token rights and `ovh.ini` format are in `HTTPS_LETSENCRYPT.md`).
 
-1. Create an `ovh.ini` outside the repository (for example `C:\lmpr-secrets\ovh.ini`) and restrict it to your user.
-2. Request the certificate with the certbot container:
+1. Create `C:\lmpr-secrets\ovh.ini` (outside the repository), restrict it to your user, and fill it in using the
+   format of `terraform/ovh.ini.example`:
    ```powershell
-   ctr run --rm -v C:\lmpr-secrets:/secrets:ro -v lmpr_letsencrypt:/etc/letsencrypt certbot/dns-ovh `
-     certonly --dns-ovh --dns-ovh-credentials /secrets/ovh.ini -d n8n.dytsas.cloud `
-     --agree-tos -m <admin email> --non-interactive
+   New-Item -ItemType Directory -Force C:\lmpr-secrets
+   icacls C:\lmpr-secrets /inheritance:r /grant:r "${env:USERNAME}:(OI)(CI)F"
+   notepad C:\lmpr-secrets\ovh.ini
+   Test-Path C:\lmpr-secrets\ovh.ini -PathType Leaf      # must print True (not ovh.ini.txt)
    ```
-3. Run an nginx container (or Caddy) on ports 80 and 443 that redirects 80 to 443 and proxies to n8n with
-   WebSocket headers and `client_max_body_size 200m`. Use the nginx block in `HTTPS_LETSENCRYPT.md`, with
-   the upstream pointing at the n8n container.
-4. Schedule the renewal (the same `certbot ... renew` command) with Windows Task Scheduler every week
-   and reload nginx afterwards.
+2. Request the certificate with the certbot container. Run it as **one line**; first with `--dry-run` (staging,
+   no rate limits), then again without it:
+   ```powershell
+   ctr run --rm -v C:\lmpr-secrets:/secrets:ro -v lmpr_letsencrypt:/etc/letsencrypt certbot/dns-ovh certonly --non-interactive --agree-tos --register-unsafely-without-email --dns-ovh --dns-ovh-credentials /secrets/ovh.ini --dns-ovh-propagation-seconds 90 -d n8n.dytsas.cloud --dry-run
+   ```
+   A warning about unsafe permissions on `ovh.ini` may appear with a Windows folder mount.
+3. Start nginx, which is the `nginx` service in `docker-compose.yml` (settings in `nginx/n8n.conf.template`; it
+   redirects 80 to 443 and proxies to n8n). It only starts when `.env` contains this line:
+   ```
+   COMPOSE_PROFILES=https
+   ```
+   ```powershell
+   compose up -d
+   curl.exe --resolve n8n.dytsas.cloud:443:127.0.0.1 https://n8n.dytsas.cloud/healthz     # {"status":"ok"}
+   ```
+4. Schedule the renewal weekly with Windows Task Scheduler (use the folder that holds your `ovh.ini`). It waits a
+   random time of several minutes; add `--dry-run --no-random-sleep-on-renew` to test it by hand:
+   ```powershell
+   ctr run --rm -v C:\lmpr-secrets:/secrets:ro -v lmpr_letsencrypt:/etc/letsencrypt certbot/dns-ovh renew
+   ctr exec lmpr-nginx nginx -s reload
+   ```
 
-For other computers on the LAN to reach the host, publish the port to Windows and open the firewall
-(Podman and Docker Desktop publish to `localhost` only by default):
+**Access from other computers on the LAN.** Docker Desktop publishes on all addresses, so no `portproxy` is needed, but
+the inbound firewall rules "Docker Desktop Backend" must be Allow (a Block rule wins over an Allow rule).
+In the DNS record use the address of the adapter that is really connected (`Get-NetAdapter`), and reserve it in the router.
+
+With Podman, publish the port to Windows and open the firewall (untested):
 ```powershell
 netsh interface portproxy add v4tov4 listenport=443 listenaddress=0.0.0.0 connectport=443 connectaddress=127.0.0.1
 New-NetFirewallRule -DisplayName "n8n HTTPS" -Direction Inbound -Protocol TCP -LocalPort 443 -Action Allow
@@ -187,4 +230,5 @@ a Cloudflare Tunnel) works as long as it proxies to `127.0.0.1:5678` with WebSoc
 | Google sign-in refuses the redirect | The redirect URI in Google Cloud does not match the public HTTPS name |
 | Site unreachable from other computers | Missing `netsh portproxy` or firewall rule, or the A record points elsewhere |
 | Containers gone after reboot | The VM or Docker engine did not start; revisit section 7 |
+| "Certbot doesn't know how to automatically configure the web server" | certbot ran without `certonly`: the command was split across lines. Run it as one line (section 6, step 2) |
 | Scripts fail with `\r` errors | CRLF line endings; use `core.autocrlf input` and re-clone |
