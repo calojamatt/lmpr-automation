@@ -32,3 +32,7 @@ ovh.ini
 
 # Google OAuth client secrets
 client_secret*.json
+
+# Real patient documents
+/original_docs/
+/document.pdf

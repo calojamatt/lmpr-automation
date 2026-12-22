@@ -190,3 +190,10 @@ variable "n8n_domain" {
   type        = string
   default     = ""
 }
+
+variable "n8n_encryption_key" {
+  description = "n8n credential encryption key written to the container .env. Leave empty to let n8n keep the key in its data volume. Must match the existing key when the volume already has one."
+  type        = string
+  default     = ""
+  sensitive   = true
+}

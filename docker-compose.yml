@@ -41,6 +41,8 @@ services:
       - EXECUTIONS_DATA_MAX_AGE=168
       # Gemini API Key (can also be configured in n8n Credentials UI)
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      # Encrypts saved credentials. If empty, n8n uses (or creates) the key in its data volume.
+      - N8N_ENCRYPTION_KEY=${N8N_ENCRYPTION_KEY:-}
       - STIRLING_PDF_URL=http://stirling-pdf:8080
     volumes:
       - n8n_data:/home/node/.n8n

@@ -1,0 +1,1019 @@
+{
+ "name": "LMPR Stage 2 - Pair, check, merge and name",
+ "nodes": [
+  {
+   "name": "Every minute",
+   "type": "n8n-nodes-base.scheduleTrigger",
+   "typeVersion": 1.2,
+   "position": [
+    0,
+    0
+   ],
+   "parameters": {
+    "rule": {
+     "interval": [
+      {
+       "field": "minutes",
+       "minutesInterval": 1
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "Pending scans",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    220,
+    0
+   ],
+   "credentials": {
+    "googleDriveOAuth2Api": {
+     "id": "gXlT3LegVQF5TRny",
+     "name": "Google Drive account"
+    }
+   },
+   "parameters": {
+    "authentication": "predefinedCredentialType",
+    "nodeCredentialType": "googleDriveOAuth2Api",
+    "url": "https://www.googleapis.com/drive/v3/files",
+    "sendQuery": true,
+    "queryParameters": {
+     "parameters": [
+      {
+       "name": "q",
+       "value": "appProperties has { key='kind' and value='scan' } and not appProperties has { key='used' and value='true' } and not appProperties has { key='used' and value='review' } and trashed=false"
+      },
+      {
+       "name": "fields",
+       "value": "nextPageToken,files(id,name,appProperties)"
+      },
+      {
+       "name": "pageSize",
+       "value": "1000"
+      }
+     ]
+    },
+    "options": {
+     "pagination": {
+      "pagination": {
+       "paginationMode": "updateAParameterInEachRequest",
+       "parameters": {
+        "parameters": [
+         {
+          "type": "qs",
+          "name": "pageToken",
+          "value": "={{ $response.body.nextPageToken }}"
+         }
+        ]
+       },
+       "paginationCompleteWhen": "other",
+       "completeExpression": "={{ !$response.body.nextPageToken }}"
+      }
+     }
+    }
+   }
+  },
+  {
+   "name": "Pending results",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    440,
+    0
+   ],
+   "credentials": {
+    "googleDriveOAuth2Api": {
+     "id": "gXlT3LegVQF5TRny",
+     "name": "Google Drive account"
+    }
+   },
+   "parameters": {
+    "authentication": "predefinedCredentialType",
+    "nodeCredentialType": "googleDriveOAuth2Api",
+    "url": "https://www.googleapis.com/drive/v3/files",
+    "sendQuery": true,
+    "queryParameters": {
+     "parameters": [
+      {
+       "name": "q",
+       "value": "appProperties has { key='kind' and value='result' } and not appProperties has { key='used' and value='true' } and not appProperties has { key='used' and value='review' } and trashed=false"
+      },
+      {
+       "name": "fields",
+       "value": "nextPageToken,files(id,name,appProperties)"
+      },
+      {
+       "name": "pageSize",
+       "value": "1000"
+      }
+     ]
+    },
+    "options": {
+     "pagination": {
+      "pagination": {
+       "paginationMode": "updateAParameterInEachRequest",
+       "parameters": {
+        "parameters": [
+         {
+          "type": "qs",
+          "name": "pageToken",
+          "value": "={{ $response.body.nextPageToken }}"
+         }
+        ]
+       },
+       "paginationCompleteWhen": "other",
+       "completeExpression": "={{ !$response.body.nextPageToken }}"
+      }
+     }
+    }
+   }
+  },
+  {
+   "name": "Pair",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    660,
+    0
+   ],
+   "parameters": {
+    "jsCode": "const scans=$('Pending scans').all().flatMap(i=>i.json.files||[]), results=$input.all().flatMap(i=>i.json.files||[]);\nconst group=(arr)=>{const m={}; for(const f of arr){(m[f.appProperties.number]??=[]).push(f)} return m}, S=group(scans), R=group(results);\nconst norm=s=>String(s||'').split(' ').filter(Boolean).sort().join(' ');\nconst today=new Date().toLocaleDateString('sv-SE',{timeZone:'America/Bogota'});\nconst cands=[];\nfor(const num of Object.keys(S)){ if(!R[num]) continue;\n  const s=S[num], r=R[num];\n  if(s.length>1||r.length>1){ cands.push({action:'review',ids:[...s,...r].map(f=>f.id),reason:`Document ${num}: ${s.length} scan(s) and ${r.length} result(s) are waiting, cannot tell which belong together`,key:num}); continue; }\n  const a=s[0].appProperties, b=r[0].appProperties, why=[];\n  if(norm(a.name)!==norm(b.name)) why.push('name differs between order and result');\n  if(!['CC','TI','RC','PA','CE','MS','AS','CD','PE','PT','SC'].includes(a.tipo)) why.push('document type not valid');\n  if(!/^\\d{5,12}$/.test(b.codigo||'')) why.push('result has no codigo');\n  if(why.length) cands.push({action:'review',ids:[s[0].id,r[0].id],reason:`Document ${num}: `+why.join('; '),key:num});\n  else cands.push({action:'merge',ids:[s[0].id,r[0].id],scanId:s[0].id,resultId:r[0].id,number:num,tipo:a.tipo,codigo:b.codigo,base:`${norm(b.name)==='' ? '' : b.name}_${a.tipo}_${num}`,key:num});\n}\nif(!cands.length) return [];\nconst c=cands[Math.floor(Math.random()*cands.length)];\nreturn [{json:{...c,today}}];"
+   }
+  },
+  {
+   "name": "Merge?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2,
+   "position": [
+    880,
+    0
+   ],
+   "parameters": {
+    "conditions": {
+     "options": {
+      "version": 1,
+      "caseSensitive": true,
+      "typeValidation": "loose",
+      "leftValue": ""
+     },
+     "combinator": "and",
+     "conditions": [
+      {
+       "id": "Merge?",
+       "leftValue": "={{ $json.action === 'merge' }}",
+       "rightValue": "",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "Write review note",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    1100,
+    0
+   ],
+   "credentials": {
+    "googleDriveOAuth2Api": {
+     "id": "gXlT3LegVQF5TRny",
+     "name": "Google Drive account"
+    }
+   },
+   "parameters": {
+    "authentication": "predefinedCredentialType",
+    "nodeCredentialType": "googleDriveOAuth2Api",
+    "url": "https://www.googleapis.com/drive/v3/files",
+    "method": "POST",
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({ name: 'MOTIVO_REVISION_' + $json.key + '_' + $json.today + '.txt', mimeType: 'text/plain', parents: ['1PbjFCTb-P-4OVWha1sayJ-zcneiltfdg'], description: $json.reason }) }}"
+   }
+  },
+  {
+   "name": "Note text",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1320,
+    0
+   ],
+   "parameters": {
+    "jsCode": "return [{json:{id:$json.id},binary:{data:await this.helpers.prepareBinaryData(Buffer.from($('Pair').first().json.reason),'motivo.txt','text/plain')}}];"
+   }
+  },
+  {
+   "name": "Upload note",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    1540,
+    0
+   ],
+   "credentials": {
+    "googleDriveOAuth2Api": {
+     "id": "gXlT3LegVQF5TRny",
+     "name": "Google Drive account"
+    }
+   },
+   "parameters": {
+    "authentication": "predefinedCredentialType",
+    "nodeCredentialType": "googleDriveOAuth2Api",
+    "url": "=https://www.googleapis.com/upload/drive/v3/files/{{ $json.id }}?uploadType=media",
+    "method": "PATCH",
+    "sendBody": true,
+    "contentType": "binaryData",
+    "inputDataFieldName": "data"
+   }
+  },
+  {
+   "name": "Review ids",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1760,
+    0
+   ],
+   "parameters": {
+    "jsCode": "return $('Pair').first().json.ids.map(id=>({json:{id}}));"
+   }
+  },
+  {
+   "name": "Mark review",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    1980,
+    0
+   ],
+   "credentials": {
+    "googleDriveOAuth2Api": {
+     "id": "gXlT3LegVQF5TRny",
+     "name": "Google Drive account"
+    }
+   },
+   "parameters": {
+    "authentication": "predefinedCredentialType",
+    "nodeCredentialType": "googleDriveOAuth2Api",
+    "url": "=https://www.googleapis.com/drive/v3/files/{{ $json.id }}",
+    "method": "PATCH",
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({ appProperties: { used: 'review' } }) }}"
+   }
+  },
+  {
+   "name": "Already output?",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    0,
+    240
+   ],
+   "credentials": {
+    "googleDriveOAuth2Api": {
+     "id": "gXlT3LegVQF5TRny",
+     "name": "Google Drive account"
+    }
+   },
+   "parameters": {
+    "authentication": "predefinedCredentialType",
+    "nodeCredentialType": "googleDriveOAuth2Api",
+    "url": "https://www.googleapis.com/drive/v3/files",
+    "sendQuery": true,
+    "queryParameters": {
+     "parameters": [
+      {
+       "name": "q",
+       "value": "=appProperties has { key='codigo' and value='{{ $json.codigo }}' } and '1tWhqj0fH24J1L5cdgNFfDe3h0zWChmI5' in parents and trashed=false"
+      },
+      {
+       "name": "fields",
+       "value": "nextPageToken,files(id)"
+      },
+      {
+       "name": "pageSize",
+       "value": "1"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "Output exists?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2,
+   "position": [
+    220,
+    240
+   ],
+   "parameters": {
+    "conditions": {
+     "options": {
+      "version": 1,
+      "caseSensitive": true,
+      "typeValidation": "loose",
+      "leftValue": ""
+     },
+     "combinator": "and",
+     "conditions": [
+      {
+       "id": "Output exists?",
+       "leftValue": "={{ $json.files.length > 0 }}",
+       "rightValue": "",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "Parts",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    440,
+    240
+   ],
+   "parameters": {
+    "jsCode": "const p=$('Pair').first().json; return [{json:{id:p.scanId}},{json:{id:p.resultId}}];"
+   }
+  },
+  {
+   "name": "Download parts",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    660,
+    240
+   ],
+   "credentials": {
+    "googleDriveOAuth2Api": {
+     "id": "gXlT3LegVQF5TRny",
+     "name": "Google Drive account"
+    }
+   },
+   "parameters": {
+    "authentication": "predefinedCredentialType",
+    "nodeCredentialType": "googleDriveOAuth2Api",
+    "url": "=https://www.googleapis.com/drive/v3/files/{{ $json.id }}?alt=media",
+    "options": {
+     "response": {
+      "response": {
+       "responseFormat": "file",
+       "outputPropertyName": "data"
+      }
+     }
+    }
+   }
+  },
+  {
+   "name": "Combine",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    880,
+    240
+   ],
+   "parameters": {
+    "jsCode": "const items=$input.all(), binary={}; items.forEach((it,i)=>binary['p'+i]=it.binary.data); return [{json:{parts:items.length},binary}];"
+   }
+  },
+  {
+   "name": "Merge PDFs",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    1100,
+    240
+   ],
+   "credentials": {
+    "googleDriveOAuth2Api": {
+     "id": "gXlT3LegVQF5TRny",
+     "name": "Google Drive account"
+    }
+   },
+   "parameters": {
+    "authentication": "predefinedCredentialType",
+    "nodeCredentialType": "googleDriveOAuth2Api",
+    "url": "http://stirling-pdf:8080/api/v1/general/merge-pdfs",
+    "method": "POST",
+    "sendBody": true,
+    "contentType": "multipart-form-data",
+    "bodyParameters": {
+     "parameters": [
+      {
+       "parameterType": "formBinaryData",
+       "name": "fileInput",
+       "inputDataFieldName": "p0"
+      },
+      {
+       "parameterType": "formBinaryData",
+       "name": "fileInput",
+       "inputDataFieldName": "p1"
+      },
+      {
+       "name": "sortType",
+       "value": "orderProvided"
+      }
+     ]
+    },
+    "options": {
+     "response": {
+      "response": {
+       "responseFormat": "file",
+       "outputPropertyName": "data"
+      }
+     },
+     "timeout": 120000
+    }
+   }
+  },
+  {
+   "name": "Merged",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1320,
+    240
+   ],
+   "parameters": {
+    "jsCode": "return [{json:{},binary:$input.first().binary}];"
+   }
+  },
+  {
+   "name": "Find date folder",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    1540,
+    240
+   ],
+   "credentials": {
+    "googleDriveOAuth2Api": {
+     "id": "gXlT3LegVQF5TRny",
+     "name": "Google Drive account"
+    }
+   },
+   "parameters": {
+    "authentication": "predefinedCredentialType",
+    "nodeCredentialType": "googleDriveOAuth2Api",
+    "url": "https://www.googleapis.com/drive/v3/files",
+    "sendQuery": true,
+    "queryParameters": {
+     "parameters": [
+      {
+       "name": "q",
+       "value": "=name = '{{ $('Pair').first().json.today }}' and '1tWhqj0fH24J1L5cdgNFfDe3h0zWChmI5' in parents and mimeType='application/vnd.google-apps.folder' and trashed=false"
+      },
+      {
+       "name": "fields",
+       "value": "nextPageToken,files(id)"
+      },
+      {
+       "name": "pageSize",
+       "value": "1"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "Date missing?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2,
+   "position": [
+    1760,
+    240
+   ],
+   "parameters": {
+    "conditions": {
+     "options": {
+      "version": 1,
+      "caseSensitive": true,
+      "typeValidation": "loose",
+      "leftValue": ""
+     },
+     "combinator": "and",
+     "conditions": [
+      {
+       "id": "Date missing?",
+       "leftValue": "={{ $json.files.length === 0 }}",
+       "rightValue": "",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "Create date folder",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    1980,
+    240
+   ],
+   "credentials": {
+    "googleDriveOAuth2Api": {
+     "id": "gXlT3LegVQF5TRny",
+     "name": "Google Drive account"
+    }
+   },
+   "parameters": {
+    "authentication": "predefinedCredentialType",
+    "nodeCredentialType": "googleDriveOAuth2Api",
+    "url": "https://www.googleapis.com/drive/v3/files",
+    "method": "POST",
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({ name: $('Pair').first().json.today, mimeType: 'application/vnd.google-apps.folder', parents: ['1tWhqj0fH24J1L5cdgNFfDe3h0zWChmI5'] }) }}"
+   }
+  },
+  {
+   "name": "Date id",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    0,
+    480
+   ],
+   "parameters": {
+    "jsCode": "return [{json:{id:$json.id||$json.files[0].id}}];"
+   }
+  },
+  {
+   "name": "List target",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    220,
+    480
+   ],
+   "credentials": {
+    "googleDriveOAuth2Api": {
+     "id": "gXlT3LegVQF5TRny",
+     "name": "Google Drive account"
+    }
+   },
+   "parameters": {
+    "authentication": "predefinedCredentialType",
+    "nodeCredentialType": "googleDriveOAuth2Api",
+    "url": "https://www.googleapis.com/drive/v3/files",
+    "sendQuery": true,
+    "queryParameters": {
+     "parameters": [
+      {
+       "name": "q",
+       "value": "='{{ $json.id }}' in parents and trashed=false"
+      },
+      {
+       "name": "fields",
+       "value": "nextPageToken,files(name)"
+      },
+      {
+       "name": "pageSize",
+       "value": "1000"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "Choose name",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    440,
+    480
+   ],
+   "parameters": {
+    "jsCode": "const m=$('Pair').first().json, taken=new Set(($json.files||[]).map(f=>f.name));\nlet n=`${m.base}.pdf`; if(taken.has(n)) n=`${m.base}_${m.codigo}.pdf`;\nfor(let i=2;taken.has(n);i++) n=`${m.base}_${m.codigo}_${i}.pdf`;\nreturn [{json:{name:n,dateId:$('Date id').first().json.id}}];"
+   }
+  },
+  {
+   "name": "Create file",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    660,
+    480
+   ],
+   "credentials": {
+    "googleDriveOAuth2Api": {
+     "id": "gXlT3LegVQF5TRny",
+     "name": "Google Drive account"
+    }
+   },
+   "parameters": {
+    "authentication": "predefinedCredentialType",
+    "nodeCredentialType": "googleDriveOAuth2Api",
+    "url": "https://www.googleapis.com/drive/v3/files",
+    "method": "POST",
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({ name: $json.name, mimeType: 'application/pdf', parents: [$json.dateId], appProperties: { codigo: $('Pair').first().json.codigo, number: $('Pair').first().json.number } }) }}"
+   }
+  },
+  {
+   "name": "Attach PDF",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    880,
+    480
+   ],
+   "parameters": {
+    "jsCode": "return [{json:{id:$json.id},binary:$('Merged').first().binary}];"
+   }
+  },
+  {
+   "name": "Upload content",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    1100,
+    480
+   ],
+   "credentials": {
+    "googleDriveOAuth2Api": {
+     "id": "gXlT3LegVQF5TRny",
+     "name": "Google Drive account"
+    }
+   },
+   "parameters": {
+    "authentication": "predefinedCredentialType",
+    "nodeCredentialType": "googleDriveOAuth2Api",
+    "url": "=https://www.googleapis.com/upload/drive/v3/files/{{ $json.id }}?uploadType=media",
+    "method": "PATCH",
+    "sendBody": true,
+    "contentType": "binaryData",
+    "inputDataFieldName": "data"
+   }
+  },
+  {
+   "name": "Used ids",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1320,
+    480
+   ],
+   "parameters": {
+    "jsCode": "return $('Pair').first().json.ids.map(id=>({json:{id}}));"
+   }
+  },
+  {
+   "name": "Mark used",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    1540,
+    480
+   ],
+   "credentials": {
+    "googleDriveOAuth2Api": {
+     "id": "gXlT3LegVQF5TRny",
+     "name": "Google Drive account"
+    }
+   },
+   "parameters": {
+    "authentication": "predefinedCredentialType",
+    "nodeCredentialType": "googleDriveOAuth2Api",
+    "url": "=https://www.googleapis.com/drive/v3/files/{{ $json.id }}",
+    "method": "PATCH",
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({ appProperties: { used: 'true' } }) }}"
+   }
+  }
+ ],
+ "connections": {
+  "Every minute": {
+   "main": [
+    [
+     {
+      "node": "Pending scans",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Pending scans": {
+   "main": [
+    [
+     {
+      "node": "Pending results",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Pending results": {
+   "main": [
+    [
+     {
+      "node": "Pair",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Pair": {
+   "main": [
+    [
+     {
+      "node": "Merge?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Merge?": {
+   "main": [
+    [
+     {
+      "node": "Already output?",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Write review note",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Write review note": {
+   "main": [
+    [
+     {
+      "node": "Note text",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Note text": {
+   "main": [
+    [
+     {
+      "node": "Upload note",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Upload note": {
+   "main": [
+    [
+     {
+      "node": "Review ids",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Review ids": {
+   "main": [
+    [
+     {
+      "node": "Mark review",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Already output?": {
+   "main": [
+    [
+     {
+      "node": "Output exists?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Output exists?": {
+   "main": [
+    [
+     {
+      "node": "Used ids",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Parts",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Parts": {
+   "main": [
+    [
+     {
+      "node": "Download parts",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Download parts": {
+   "main": [
+    [
+     {
+      "node": "Combine",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Combine": {
+   "main": [
+    [
+     {
+      "node": "Merge PDFs",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Merge PDFs": {
+   "main": [
+    [
+     {
+      "node": "Merged",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Merged": {
+   "main": [
+    [
+     {
+      "node": "Find date folder",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Find date folder": {
+   "main": [
+    [
+     {
+      "node": "Date missing?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Date missing?": {
+   "main": [
+    [
+     {
+      "node": "Create date folder",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Date id",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Create date folder": {
+   "main": [
+    [
+     {
+      "node": "Date id",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Date id": {
+   "main": [
+    [
+     {
+      "node": "List target",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "List target": {
+   "main": [
+    [
+     {
+      "node": "Choose name",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Choose name": {
+   "main": [
+    [
+     {
+      "node": "Create file",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Create file": {
+   "main": [
+    [
+     {
+      "node": "Attach PDF",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Attach PDF": {
+   "main": [
+    [
+     {
+      "node": "Upload content",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Upload content": {
+   "main": [
+    [
+     {
+      "node": "Used ids",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Used ids": {
+   "main": [
+    [
+     {
+      "node": "Mark used",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "executionOrder": "v1"
+ }
+}

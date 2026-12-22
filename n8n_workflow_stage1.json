@@ -1,0 +1,1110 @@
+{
+ "name": "LMPR Stage 1 - Inbox to date/patient folders",
+ "nodes": [
+  {
+   "name": "Every minute",
+   "type": "n8n-nodes-base.scheduleTrigger",
+   "typeVersion": 1.2,
+   "position": [
+    0,
+    0
+   ],
+   "parameters": {
+    "rule": {
+     "interval": [
+      {
+       "field": "minutes",
+       "minutesInterval": 1
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "List inbox",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    220,
+    0
+   ],
+   "credentials": {
+    "googleDriveOAuth2Api": {
+     "id": "gXlT3LegVQF5TRny",
+     "name": "Google Drive account"
+    }
+   },
+   "parameters": {
+    "authentication": "predefinedCredentialType",
+    "nodeCredentialType": "googleDriveOAuth2Api",
+    "url": "https://www.googleapis.com/drive/v3/files",
+    "sendQuery": true,
+    "queryParameters": {
+     "parameters": [
+      {
+       "name": "q",
+       "value": "'1NtJrmUlyk1igbwQuBQTojqHODv9NSX78' in parents and mimeType='application/pdf' and trashed=false"
+      },
+      {
+       "name": "fields",
+       "value": "nextPageToken,files(id,name,createdTime,appProperties)"
+      },
+      {
+       "name": "pageSize",
+       "value": "100"
+      },
+      {
+       "name": "orderBy",
+       "value": "createdTime"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "Pick file",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    440,
+    0
+   ],
+   "parameters": {
+    "jsCode": "const f=($json.files||[]).map(x=>({...x,attempts:Number(x.appProperties?.attempts||0)}));\nf.sort((a,b)=>a.attempts-b.attempts||a.createdTime.localeCompare(b.createdTime));\nreturn f.length?[{json:{id:f[0].id,name:f[0].name,attempts:f[0].attempts+1}}]:[];"
+   }
+  },
+  {
+   "name": "Count attempt",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    660,
+    0
+   ],
+   "credentials": {
+    "googleDriveOAuth2Api": {
+     "id": "gXlT3LegVQF5TRny",
+     "name": "Google Drive account"
+    }
+   },
+   "parameters": {
+    "authentication": "predefinedCredentialType",
+    "nodeCredentialType": "googleDriveOAuth2Api",
+    "url": "=https://www.googleapis.com/drive/v3/files/{{ $json.id }}",
+    "method": "PATCH",
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({ appProperties: { attempts: String($json.attempts) } }) }}"
+   }
+  },
+  {
+   "name": "Too many attempts?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2,
+   "position": [
+    880,
+    0
+   ],
+   "parameters": {
+    "conditions": {
+     "options": {
+      "version": 1,
+      "caseSensitive": true,
+      "typeValidation": "loose",
+      "leftValue": ""
+     },
+     "combinator": "and",
+     "conditions": [
+      {
+       "id": "Too many attempts?",
+       "leftValue": "={{ $('Pick file').first().json.attempts > 10 }}",
+       "rightValue": "",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "Quarantine",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    1100,
+    0
+   ],
+   "credentials": {
+    "googleDriveOAuth2Api": {
+     "id": "gXlT3LegVQF5TRny",
+     "name": "Google Drive account"
+    }
+   },
+   "parameters": {
+    "authentication": "predefinedCredentialType",
+    "nodeCredentialType": "googleDriveOAuth2Api",
+    "url": "=https://www.googleapis.com/drive/v3/files/{{ $('Pick file').first().json.id }}?addParents=1PbjFCTb-P-4OVWha1sayJ-zcneiltfdg&removeParents=1NtJrmUlyk1igbwQuBQTojqHODv9NSX78",
+    "method": "PATCH",
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({ description: 'Failed 10 processing attempts' }) }}"
+   }
+  },
+  {
+   "name": "Download",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    1320,
+    0
+   ],
+   "credentials": {
+    "googleDriveOAuth2Api": {
+     "id": "gXlT3LegVQF5TRny",
+     "name": "Google Drive account"
+    }
+   },
+   "parameters": {
+    "authentication": "predefinedCredentialType",
+    "nodeCredentialType": "googleDriveOAuth2Api",
+    "url": "=https://www.googleapis.com/drive/v3/files/{{ $('Pick file').first().json.id }}?alt=media",
+    "options": {
+     "response": {
+      "response": {
+       "responseFormat": "file",
+       "outputPropertyName": "data"
+      }
+     }
+    }
+   }
+  },
+  {
+   "name": "Read text",
+   "type": "n8n-nodes-base.extractFromFile",
+   "typeVersion": 1,
+   "position": [
+    1540,
+    0
+   ],
+   "parameters": {
+    "operation": "pdf",
+    "binaryPropertyName": "data",
+    "options": {
+     "joinPages": true
+    }
+   }
+  },
+  {
+   "name": "Has text?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2,
+   "position": [
+    1760,
+    0
+   ],
+   "parameters": {
+    "conditions": {
+     "options": {
+      "version": 1,
+      "caseSensitive": true,
+      "typeValidation": "loose",
+      "leftValue": ""
+     },
+     "combinator": "and",
+     "conditions": [
+      {
+       "id": "Has text?",
+       "leftValue": "={{ ($json.text || '').trim().length > 40 }}",
+       "rightValue": "",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "Parse result",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1980,
+    0
+   ],
+   "parameters": {
+    "jsCode": "const key=Object.keys($input.first().binary||{})[0];\nconst raw=(await this.helpers.getBinaryDataBuffer(0,key)).toString('utf8');\nconst $j={html:raw};\nconst html=$j.html||'';\nconst dec=s=>s.replace(/&#x([0-9a-f]+);/gi,(m,h)=>String.fromCodePoint(parseInt(h,16))).replace(/&#(\\d+);/g,(m,d)=>String.fromCodePoint(+d)).replace(/&nbsp;/g,' ').replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'\"');\nconst tokens=dec(html.replace(/<(script|style)[\\s\\S]*?<\\/\\1>/gi,' ').replace(/<[^>]+>/g,'\\n')).split(/[\\n\\t]/).map(s=>s.replace(/\\s+/g,' ').trim()).filter(Boolean);\nconst value=label=>{ for(let i=0;i<tokens.length;i++){ const m=tokens[i].match(new RegExp('^'+label+'\\\\s*:?\\\\s*(.*)$','i')); if(!m) continue; if(m[1]) return m[1].trim(); for(let j=i+1;j<Math.min(i+4,tokens.length);j++){ const v=tokens[j].replace(/^:\\s*/,'').trim(); if(v) return v; } } return ''; };\nconst clean=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/[^A-Z ]/g,'').replace(/\\s+/g,' ').trim();\nconst number=value('Documento').toUpperCase().replace(/[^A-Z0-9]/g,''), codigo=value('C[o\u00f3]digo').replace(/\\D/g,''), name=clean(value('Nombre'));\nconst reasons=[]; if(!/^[A-Z0-9]{4,15}$/.test(number))reasons.push('document number'); if(!/^\\d{5,12}$/.test(codigo))reasons.push('codigo'); if(name.length<5)reasons.push('name');\n\nconst f=$('Pick file').first().json;\nreturn [{json:{fileId:f.id,original:f.name,kind:'result',ok:reasons.length===0,reason:reasons.length?'Result without: '+reasons.join(', '):'',number,tipo:'',codigo,name,fecha:new Date().toLocaleDateString('sv-SE',{timeZone:'America/Bogota'}),newName:'03_RESULTADO_'+codigo+'.pdf'}}];"
+   }
+  },
+  {
+   "name": "Download again",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    0,
+    240
+   ],
+   "credentials": {
+    "googleDriveOAuth2Api": {
+     "id": "gXlT3LegVQF5TRny",
+     "name": "Google Drive account"
+    }
+   },
+   "parameters": {
+    "authentication": "predefinedCredentialType",
+    "nodeCredentialType": "googleDriveOAuth2Api",
+    "url": "=https://www.googleapis.com/drive/v3/files/{{ $('Pick file').first().json.id }}?alt=media",
+    "options": {
+     "response": {
+      "response": {
+       "responseFormat": "file",
+       "outputPropertyName": "data"
+      }
+     }
+    }
+   }
+  },
+  {
+   "name": "Download for html",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    220,
+    240
+   ],
+   "credentials": {
+    "googleDriveOAuth2Api": {
+     "id": "gXlT3LegVQF5TRny",
+     "name": "Google Drive account"
+    }
+   },
+   "parameters": {
+    "authentication": "predefinedCredentialType",
+    "nodeCredentialType": "googleDriveOAuth2Api",
+    "url": "=https://www.googleapis.com/drive/v3/files/{{ $('Pick file').first().json.id }}?alt=media",
+    "options": {
+     "response": {
+      "response": {
+       "responseFormat": "file",
+       "outputPropertyName": "data"
+      }
+     }
+    }
+   }
+  },
+  {
+   "name": "To HTML",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    440,
+    240
+   ],
+   "credentials": {
+    "googleDriveOAuth2Api": {
+     "id": "gXlT3LegVQF5TRny",
+     "name": "Google Drive account"
+    }
+   },
+   "parameters": {
+    "authentication": "predefinedCredentialType",
+    "nodeCredentialType": "googleDriveOAuth2Api",
+    "url": "http://stirling-pdf:8080/api/v1/convert/pdf/html",
+    "method": "POST",
+    "sendBody": true,
+    "contentType": "multipart-form-data",
+    "bodyParameters": {
+     "parameters": [
+      {
+       "parameterType": "formBinaryData",
+       "name": "fileInput",
+       "inputDataFieldName": "data"
+      }
+     ]
+    },
+    "options": {
+     "response": {
+      "response": {
+       "responseFormat": "file",
+       "outputPropertyName": "data"
+      }
+     },
+     "timeout": 120000
+    }
+   }
+  },
+  {
+   "name": "Unzip",
+   "type": "n8n-nodes-base.compression",
+   "typeVersion": 1.1,
+   "position": [
+    660,
+    240
+   ],
+   "parameters": {
+    "operation": "decompress",
+    "binaryPropertyName": "data",
+    "outputPrefix": "file_"
+   }
+  },
+  {
+   "name": "Build request",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    880,
+    240
+   ],
+   "parameters": {
+    "jsCode": "const b=await this.helpers.getBinaryDataBuffer(0,'data'); return [{json:{body:{contents:[{parts:[{text:\"This is a scanned Colombian medical order. Page 1 is the order form; the patient block shows the name and, next to it, the identity document as TYPE: NUMBER (types such as CC, TI, RC, PA, CE). Reply with JSON only: {\\\"tipo_documento\\\": string, \\\"numero_documento\\\": string (no dots or spaces), \\\"apellidos_nombres\\\": string, \\\"es_orden_medica\\\": boolean}. Use \\\"\\\" for anything you cannot read clearly. Never guess a digit.\"},{inline_data:{mime_type:'application/pdf',data:b.toString('base64')}}]}],generationConfig:{responseMimeType:'application/json',temperature:0}}}}];"
+   }
+  },
+  {
+   "name": "Gemini read scan",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    1100,
+    240
+   ],
+   "credentials": {
+    "googlePalmApi": {
+     "id": "I4ZHhx4rMAP08fPj",
+     "name": "Google Gemini(PaLM) Api account"
+    }
+   },
+   "parameters": {
+    "authentication": "predefinedCredentialType",
+    "nodeCredentialType": "googlePalmApi",
+    "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent",
+    "method": "POST",
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify($json.body) }}",
+    "retryOnFail": true,
+    "maxTries": 5,
+    "waitBetweenTries": 5000,
+    "onError": "continueErrorOutput"
+   }
+  },
+  {
+   "name": "Parse scan",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1320,
+    240
+   ],
+   "parameters": {
+    "jsCode": "const f=$('Pick file').first().json;\nlet d={}; try{d=JSON.parse($json.candidates[0].content.parts.map(p=>p.text||'').join(''))}catch(e){}\nconst clean=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/[^A-Z ]/g,'').replace(/\\s+/g,' ').trim();\nconst tipo=clean(d.tipo_documento).replace(/ /g,''), number=String(d.numero_documento||'').toUpperCase().replace(/[^A-Z0-9]/g,''), name=clean(d.apellidos_nombres);\nconst reasons=[]; if(d.es_orden_medica!==true)reasons.push('not recognised as a medical order');\nif(!['CC','TI','RC','PA','CE','MS','AS','CD','PE','PT','SC'].includes(tipo))reasons.push('unknown document type \"'+tipo+'\"'); if(!/^[A-Z0-9]{4,15}$/.test(number))reasons.push('document number'); if(name.length<5)reasons.push('name');\nreturn [{json:{fileId:f.id,original:f.name,kind:'scan',ok:reasons.length===0,reason:reasons.join('; '),number,tipo,codigo:'',name,fecha:new Date().toLocaleDateString('sv-SE',{timeZone:'America/Bogota'}),newName:'01_ORDEN_Y_DOCUMENTO.pdf'}}];"
+   }
+  },
+  {
+   "name": "Service problem?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2,
+   "position": [
+    1540,
+    240
+   ],
+   "parameters": {
+    "conditions": {
+     "options": {
+      "version": 1,
+      "caseSensitive": true,
+      "typeValidation": "loose",
+      "leftValue": ""
+     },
+     "combinator": "and",
+     "conditions": [
+      {
+       "id": "Service problem?",
+       "leftValue": "={{ /429|503|too many requests|quota|unavailable|high demand/i.test(JSON.stringify($json)) }}",
+       "rightValue": "",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "Return attempt",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    1760,
+    240
+   ],
+   "credentials": {
+    "googleDriveOAuth2Api": {
+     "id": "gXlT3LegVQF5TRny",
+     "name": "Google Drive account"
+    }
+   },
+   "parameters": {
+    "authentication": "predefinedCredentialType",
+    "nodeCredentialType": "googleDriveOAuth2Api",
+    "url": "=https://www.googleapis.com/drive/v3/files/{{ $('Pick file').first().json.id }}",
+    "method": "PATCH",
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({ appProperties: { attempts: String($('Pick file').first().json.attempts - 1) } }) }}"
+   }
+  },
+  {
+   "name": "Decide",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1980,
+    240
+   ],
+   "parameters": {
+    "jsCode": "return [{json:$input.first().json}];"
+   }
+  },
+  {
+   "name": "Data complete?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2,
+   "position": [
+    0,
+    480
+   ],
+   "parameters": {
+    "conditions": {
+     "options": {
+      "version": 1,
+      "caseSensitive": true,
+      "typeValidation": "loose",
+      "leftValue": ""
+     },
+     "combinator": "and",
+     "conditions": [
+      {
+       "id": "Data complete?",
+       "leftValue": "={{ $json.ok }}",
+       "rightValue": "",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "Find date folder",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    220,
+    480
+   ],
+   "credentials": {
+    "googleDriveOAuth2Api": {
+     "id": "gXlT3LegVQF5TRny",
+     "name": "Google Drive account"
+    }
+   },
+   "parameters": {
+    "authentication": "predefinedCredentialType",
+    "nodeCredentialType": "googleDriveOAuth2Api",
+    "url": "https://www.googleapis.com/drive/v3/files",
+    "sendQuery": true,
+    "queryParameters": {
+     "parameters": [
+      {
+       "name": "q",
+       "value": "=name = '{{ $('Decide').first().json.fecha }}' and '1CKy8r52wxtBrJRVQGA3WgvPmsxP8bjsE' in parents and mimeType='application/vnd.google-apps.folder' and trashed=false"
+      },
+      {
+       "name": "fields",
+       "value": "nextPageToken,files(id)"
+      },
+      {
+       "name": "pageSize",
+       "value": "1"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "Date missing?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2,
+   "position": [
+    440,
+    480
+   ],
+   "parameters": {
+    "conditions": {
+     "options": {
+      "version": 1,
+      "caseSensitive": true,
+      "typeValidation": "loose",
+      "leftValue": ""
+     },
+     "combinator": "and",
+     "conditions": [
+      {
+       "id": "Date missing?",
+       "leftValue": "={{ $json.files.length === 0 }}",
+       "rightValue": "",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "Create date folder",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    660,
+    480
+   ],
+   "credentials": {
+    "googleDriveOAuth2Api": {
+     "id": "gXlT3LegVQF5TRny",
+     "name": "Google Drive account"
+    }
+   },
+   "parameters": {
+    "authentication": "predefinedCredentialType",
+    "nodeCredentialType": "googleDriveOAuth2Api",
+    "url": "https://www.googleapis.com/drive/v3/files",
+    "method": "POST",
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({ name: $('Decide').first().json.fecha, mimeType: 'application/vnd.google-apps.folder', parents: ['1CKy8r52wxtBrJRVQGA3WgvPmsxP8bjsE'] }) }}"
+   }
+  },
+  {
+   "name": "Date id",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    880,
+    480
+   ],
+   "parameters": {
+    "jsCode": "return [{json:{id:$json.id||$json.files[0].id}}];"
+   }
+  },
+  {
+   "name": "Find patient folder",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    1100,
+    480
+   ],
+   "credentials": {
+    "googleDriveOAuth2Api": {
+     "id": "gXlT3LegVQF5TRny",
+     "name": "Google Drive account"
+    }
+   },
+   "parameters": {
+    "authentication": "predefinedCredentialType",
+    "nodeCredentialType": "googleDriveOAuth2Api",
+    "url": "https://www.googleapis.com/drive/v3/files",
+    "sendQuery": true,
+    "queryParameters": {
+     "parameters": [
+      {
+       "name": "q",
+       "value": "=name = '{{ $('Decide').first().json.number }}' and '{{ $json.id }}' in parents and mimeType='application/vnd.google-apps.folder' and trashed=false"
+      },
+      {
+       "name": "fields",
+       "value": "nextPageToken,files(id)"
+      },
+      {
+       "name": "pageSize",
+       "value": "1"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "Patient missing?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2,
+   "position": [
+    1320,
+    480
+   ],
+   "parameters": {
+    "conditions": {
+     "options": {
+      "version": 1,
+      "caseSensitive": true,
+      "typeValidation": "loose",
+      "leftValue": ""
+     },
+     "combinator": "and",
+     "conditions": [
+      {
+       "id": "Patient missing?",
+       "leftValue": "={{ $json.files.length === 0 }}",
+       "rightValue": "",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "Create patient folder",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    1540,
+    480
+   ],
+   "credentials": {
+    "googleDriveOAuth2Api": {
+     "id": "gXlT3LegVQF5TRny",
+     "name": "Google Drive account"
+    }
+   },
+   "parameters": {
+    "authentication": "predefinedCredentialType",
+    "nodeCredentialType": "googleDriveOAuth2Api",
+    "url": "https://www.googleapis.com/drive/v3/files",
+    "method": "POST",
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({ name: $('Decide').first().json.number, mimeType: 'application/vnd.google-apps.folder', parents: [$('Date id').first().json.id] }) }}"
+   }
+  },
+  {
+   "name": "Patient id",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1760,
+    480
+   ],
+   "parameters": {
+    "jsCode": "return [{json:{id:$json.id||$json.files[0].id}}];"
+   }
+  },
+  {
+   "name": "File document",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    1980,
+    480
+   ],
+   "credentials": {
+    "googleDriveOAuth2Api": {
+     "id": "gXlT3LegVQF5TRny",
+     "name": "Google Drive account"
+    }
+   },
+   "parameters": {
+    "authentication": "predefinedCredentialType",
+    "nodeCredentialType": "googleDriveOAuth2Api",
+    "url": "=https://www.googleapis.com/drive/v3/files/{{ $('Decide').first().json.fileId }}?addParents={{ $json.id }}&removeParents=1NtJrmUlyk1igbwQuBQTojqHODv9NSX78",
+    "method": "PATCH",
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({ name: $('Decide').first().json.newName, appProperties: { kind: $('Decide').first().json.kind, number: $('Decide').first().json.number, tipo: $('Decide').first().json.tipo, codigo: $('Decide').first().json.codigo, name: $('Decide').first().json.name } }) }}"
+   }
+  },
+  {
+   "name": "Send to exceptions",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    0,
+    720
+   ],
+   "credentials": {
+    "googleDriveOAuth2Api": {
+     "id": "gXlT3LegVQF5TRny",
+     "name": "Google Drive account"
+    }
+   },
+   "parameters": {
+    "authentication": "predefinedCredentialType",
+    "nodeCredentialType": "googleDriveOAuth2Api",
+    "url": "=https://www.googleapis.com/drive/v3/files/{{ $json.fileId }}?addParents=1PbjFCTb-P-4OVWha1sayJ-zcneiltfdg&removeParents=1NtJrmUlyk1igbwQuBQTojqHODv9NSX78",
+    "method": "PATCH",
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({ description: 'Not filed: ' + $json.reason }) }}"
+   }
+  }
+ ],
+ "connections": {
+  "Every minute": {
+   "main": [
+    [
+     {
+      "node": "List inbox",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "List inbox": {
+   "main": [
+    [
+     {
+      "node": "Pick file",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Pick file": {
+   "main": [
+    [
+     {
+      "node": "Count attempt",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Count attempt": {
+   "main": [
+    [
+     {
+      "node": "Too many attempts?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Too many attempts?": {
+   "main": [
+    [
+     {
+      "node": "Quarantine",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Download",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Download": {
+   "main": [
+    [
+     {
+      "node": "Read text",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Read text": {
+   "main": [
+    [
+     {
+      "node": "Has text?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Has text?": {
+   "main": [
+    [
+     {
+      "node": "Download for html",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Download again",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Download for html": {
+   "main": [
+    [
+     {
+      "node": "To HTML",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "To HTML": {
+   "main": [
+    [
+     {
+      "node": "Unzip",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Unzip": {
+   "main": [
+    [
+     {
+      "node": "Parse result",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Download again": {
+   "main": [
+    [
+     {
+      "node": "Build request",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Build request": {
+   "main": [
+    [
+     {
+      "node": "Gemini read scan",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Gemini read scan": {
+   "main": [
+    [
+     {
+      "node": "Parse scan",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Service problem?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Service problem?": {
+   "main": [
+    [
+     {
+      "node": "Return attempt",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Parse result": {
+   "main": [
+    [
+     {
+      "node": "Decide",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Parse scan": {
+   "main": [
+    [
+     {
+      "node": "Decide",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Decide": {
+   "main": [
+    [
+     {
+      "node": "Data complete?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Data complete?": {
+   "main": [
+    [
+     {
+      "node": "Find date folder",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Send to exceptions",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Find date folder": {
+   "main": [
+    [
+     {
+      "node": "Date missing?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Date missing?": {
+   "main": [
+    [
+     {
+      "node": "Create date folder",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Date id",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Create date folder": {
+   "main": [
+    [
+     {
+      "node": "Date id",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Date id": {
+   "main": [
+    [
+     {
+      "node": "Find patient folder",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Find patient folder": {
+   "main": [
+    [
+     {
+      "node": "Patient missing?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Patient missing?": {
+   "main": [
+    [
+     {
+      "node": "Create patient folder",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Patient id",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Create patient folder": {
+   "main": [
+    [
+     {
+      "node": "Patient id",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Patient id": {
+   "main": [
+    [
+     {
+      "node": "File document",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "executionOrder": "v1"
+ }
+}

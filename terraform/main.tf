@@ -128,6 +128,7 @@ resource "terraform_data" "provision_podman_stack" {
       "N8N_PROXY_HOPS=${local.https ? 1 : 0}",
       "N8N_BIND=${local.https ? "127.0.0.1" : "0.0.0.0"}",
       "GEMINI_API_KEY=${var.gemini_api_key}",
+      "N8N_ENCRYPTION_KEY=${var.n8n_encryption_key}",
       "EOF",
       "chmod 600 /opt/lmpr-automation/.env",
       # Keep Podman's DNS server (aardvark-dns) alive after SSH logout and start it at boot.
