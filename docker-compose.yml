@@ -72,7 +72,34 @@ services:
     networks:
       - lmpr-net
 
+  # HTTPS proxy. Starts only with COMPOSE_PROFILES=https in .env (Windows host).
+  # Leave it off on the Proxmox container: nginx already runs there on 80/443 (terraform/https.sh).
+  # Needs the certificate in the lmpr_letsencrypt volume (docs/WINDOWS_INSTALL.md, section 6).
+  nginx:
+    image: docker.io/library/nginx:stable-alpine
+    container_name: lmpr-nginx
+    profiles: ["https"]
+    restart: always
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      - TZ=America/Bogota
+      - N8N_HOST=${N8N_HOST:-localhost}
+      # Only replace N8N_HOST in the template; leave nginx variables alone
+      - NGINX_ENVSUBST_FILTER=^N8N_HOST$$
+    volumes:
+      - ./nginx/n8n.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - letsencrypt:/etc/letsencrypt:ro
+    depends_on:
+      - n8n
+    networks:
+      - lmpr-net
+
 volumes:
+  letsencrypt:
+    name: lmpr_letsencrypt
+    external: true
   n8n_data:
     name: lmpr_n8n_data
   stirling_tessdata:

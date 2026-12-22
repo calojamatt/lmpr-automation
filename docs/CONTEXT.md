@@ -18,9 +18,19 @@ Focus: no manual renaming/merging, automated order-vs-result reconciliation, no 
 | Proxmox | node `pve`, `192.168.10.5:8006` |
 | Container | LXC `226` `lmpr-automation`, Ubuntu 24.04, 2 cores, 4 GB, 32 GB on `pve3-thin` |
 | Address | `192.168.10.226/24`, gateway `192.168.10.1` |
-| URL | https://n8n.dytsas.cloud (DNS at OVH, A record to the private IP) |
+| URL | https://n8n.dytsas.cloud (until 2026-12-23; the name now points to the Windows host below) |
 | Services | rootful Podman: `lmpr-n8n` (127.0.0.1:5678 behind nginx), `lmpr-stirling-pdf` (internal only) |
 | Code on the container | `/opt/lmpr-automation` |
+
+**Windows host, TEST MACHINE, not production (2026-12-23, configured, automation off):** Docker Desktop, code in `D:\Desarrollos\lmpr-automation`, `ovh.ini` in
+`D:\Desarrollos\lmpr-secrets`. Runs n8n, Stirling-PDF and nginx with its own certificate (expires 2027-03-22).
+The public name points here since 2026-12-23 (Wi-Fi `192.168.10.54`, DHCP), no longer to the Proxmox container.
+Credentials and both workflows are in n8n, off. Pending: test with invented documents.
+Left out on purpose (user decision, test machine): scheduled certificate renewal and Docker start at sign-in.
+
+- One `docker-compose.yml` for both hosts (user decision). Its `nginx` service has the `https` profile, enabled by
+  `COMPOSE_PROFILES=https` in `.env` on Windows only; Proxmox has its own nginx on 80/443. Not yet checked that the
+  server's `podman-compose` version honours profiles: check before deploying this file there.
 
 ## Decisions and workarounds
 - No `keyctl` feature: Proxmox does not let an API token set it, and the stack runs without it.

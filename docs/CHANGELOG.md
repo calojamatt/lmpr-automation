@@ -2,6 +2,60 @@
 
 Newest first. Add an entry for every change.
 
+## 2026-12-23
+
+### Invented test documents (outside the repository)
+- Five invented PDFs in `D:\Desarrollos\lmpr-test-docs`: a matching pair, a pair with different names, and a result without
+  a scan. Results are text PDFs; scans are image-only with 2 pages.
+- Checked with the real Stirling-PDF and the stage 1 parser: all results read correctly, scans detected as scans.
+  Not yet sent to Gemini or Google Drive.
+
+### Windows host configured
+- DNS: the user changed the `n8n.dytsas.cloud` A record in OVH from `192.168.10.226` to `192.168.10.54` (Windows host).
+  Checked at the OVH name server; the site opens by name over HTTPS.
+- n8n on the Windows host: owner account created, Gemini and Google Drive credentials saved, Google sign-in done, both
+  workflows imported with the install script. Both are off; nothing has been processed.
+- This is a test machine (user, 2026-12-23), so the weekly certificate renewal task and Docker start at sign-in are left
+  out on purpose. Not done yet: test with invented documents.
+
+## 2026-12-22
+
+### Install script extended to n8n configuration and activation
+- `scripts/install-windows.ps1` now has 9 steps. New: start-with-Windows check, credentials and workflow import with fixed
+  ids, optional other Drive folders, Google sign-in check, and activation after an explicit confirmation (default no).
+- It stops at step 8 while the DNS record does not point to this PC.
+- Tested in a throwaway n8n 3.7.4 without network and with invented keys: credentials, sign-in link, import, repeated import
+  and activation. The real script was run up to step 8, where it stopped as expected because of the DNS record.
+- Not tested: a real Google sign-in, and steps 8 and 9 on the real n8n. Nothing was imported or turned on there.
+- Still open: the Gemini retry settings in stage 1 are ignored by n8n (see 2026-12-15), so a busy Gemini fails the run and
+  uses one of the file's 10 attempts.
+
+### Guided install script for Windows
+- New `scripts/install-windows.ps1`: steps 1 to 6 of the Windows guide for Docker Desktop, asking for input when needed.
+  Keeps an existing `.env`, encryption key, `ovh.ini` and valid certificate; asks before changing existing settings.
+- New `scripts/renew-certificate.ps1`: renews the certificate and reloads nginx; run by an optional weekly task.
+- Tested on the Windows host: functions with simulated answers in a temporary folder, a full run on the existing
+  installation (nothing changed), and renewal and first-time certificate requests as dry runs.
+- Not tested: installing Git, WSL and Docker Desktop, cloning, and creating the scheduled task (declined in the test).
+
+### HTTPS running on the Windows host
+- Certificate for `n8n.dytsas.cloud` issued on the Windows host (volume `lmpr_letsencrypt`, expires 2027-03-22).
+- `docker-compose.yml`: new `nginx` service with the `https` profile, plus `nginx/n8n.conf.template`. Off by default,
+  because Proxmox uses the same file and has its own nginx on 80/443. Not deployed or tested on Proxmox.
+- Manual step: added `COMPOSE_PROFILES=https` to the Windows `.env`.
+- Verified on the host itself: health check over HTTPS (127.0.0.1 and Wi-Fi address) with a trusted certificate, editor
+  page 200, WebSocket 101, HTTP to HTTPS redirect, renewal dry run, nginx reload.
+- Not done: access from another computer, DNS switch, scheduled renewal, start at boot.
+- `docs/WINDOWS_INSTALL.md` section 6 updated (nginx, renewal, LAN access) and `docs/CONTEXT.md` (Windows host).
+
+### Windows guide: certbot step fixed
+- Section 6 step 2 failed on the Windows host ("Certbot doesn't know how to automatically configure the web server").
+  Reproduced: certbot prints this when started with no arguments, so the multi-line command was most likely split.
+- `docs/WINDOWS_INSTALL.md`: one-line command, dry run first, 90 s DNS propagation wait, no email needed, commands to
+  create `ovh.ini`, and a troubleshooting row. The corrected command was then run successfully (see above).
+- State seen on the Windows host: Docker Desktop, n8n and Stirling-PDF containers up; no certificate issued at that point;
+  DNS still points to `192.168.10.226`.
+
 ## 2026-12-15
 
 ### Server unreachable (2026-12-22)
