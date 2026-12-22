@@ -4,6 +4,55 @@ Newest first. Add an entry for every change.
 
 ## 2026-12-15
 
+### Server unreachable (2026-12-22)
+- `192.168.10.226` and `https://n8n.dytsas.cloud` did not answer (gateway did), as in the earlier outage. Not investigated;
+  likely power or the Proxmox host. The health-check commands in the Windows guide could not be verified because of it.
+
+### Windows install guide added
+- New `docs/WINDOWS_INSTALL.md`: Docker Desktop, Podman machine and Hyper-V options, `.env` creation (with encryption key
+  generation), start, DNS, HTTPS with certbot/nginx containers (marked untested), start at boot, n8n configuration,
+  tests, operation and troubleshooting. Nothing in it has been run on Windows yet.
+
+### Workflow diagram added
+- New `docs/WORKFLOW_DIAGRAM.md` (three Mermaid diagrams: folders and stages with the tool used at each step, where AI is used, and where the tools run); indexed in `docs/README.md`.
+
+### Real-scan test: is Gemini needed? (2026-12-19, no repo change)
+- On user instruction, page 1 only of the 2 real scans in `original_docs/` was read two ways. Only match results
+  and token counts were printed; no patient values were recorded. Temporary copies were deleted (local and on
+  the container); the temporary n8n workflow was deleted with its runs.
+- Local OCR (Stirling `misc/ocr-pdf`, English only; Spanish is not installed in the tessdata volume):
+  1 of 2 scans fully correct (name, type, number); the other scan was not readable.
+- Gemini `gemini-3.5-flash` through the n8n credential, same prompt as stage 1: 2 of 2 fully correct (type,
+  number, full name) including the scan local OCR failed. Tokens per scan: prompt 648 (page 1 incl. image),
+  output 52, thinking 514 (thinking tokens are billed as output).
+- Cost estimate for one scan per patient, 4,200 per month, prices unverified (3.5 Flash USD 1.50 in / 9 out per
+  1M tokens; 3.1 Flash-Lite 0.25 / 1.50): about USD 26/month on 3.5 Flash (about 13 with batch), about USD 4 on
+  Flash-Lite if its token use is similar (untested). Add a 10-20% margin for retries. Only page 1 is needed, so
+  the ID photocopy page should be removed before sending (not yet implemented in stage 1).
+- Caveat: sample size is 2. The Gemini tier (free or paid) of the key was not confirmed in the session.
+- Found: in `n8n_workflow_stage1.json` the Gemini node's `retryOnFail`, `maxTries`, `waitBetweenTries` and
+  `onError` sit inside `parameters`, so n8n ignores them (the live workflow shows none at node level). Retry on
+  429/503 and the "Service problem?" path are therefore not active. Not fixed yet.
+
+### n8n encryption key made explicit
+- Finding: `N8N_ENCRYPTION_KEY` was never set; n8n generated one on first start and keeps it only in the data
+  volume (`/home/node/.n8n/config`, on the server under `/var/lib/containers/storage/volumes/lmpr_n8n_data/_data/`).
+- `docker-compose.yml` now passes `N8N_ENCRYPTION_KEY=${N8N_ENCRYPTION_KEY:-}` (empty = use the volume key).
+- Terraform: new sensitive variable `n8n_encryption_key` (default empty), written to the server `.env`;
+  documented in `terraform.tfvars.example`.
+- Manual server steps: copied the existing key from the volume `config` file into `/opt/lmpr-automation/.env`
+  (never displayed) and into the local ignored `terraform.tfvars`; backed up `config` to `/root/n8n-config.bak`
+  (mode 600) on the container; copied the new compose file and recreated the containers.
+- Verified: n8n healthy over HTTP and HTTPS, API answers, a Drive call through the saved credential still works.
+- The key must be stored in a password manager (not in git or `docs/`) and backed up with the data volume.
+
+### Second test: repeat visit and quarantine (passed)
+- Repeat visit: same patient (CC 1000000001) with a new codigo produced `PRUEBA FICTICIA JUAN_CC_1000000001_99000011.pdf`
+  next to the first output; the first output was not touched and the old pair was not reused.
+- Quarantine: both broken files (one pre-set to 10 attempts, one retried to 11) were moved to `04_Revision_Excepciones`
+  and the inbox ended empty. Took about 13 minutes.
+- Both workflows deactivated again. Workflow JSON files are ready to commit.
+
 ### End-to-end test of the redesign with invented documents (passed, one path still untested)
 - 13 invented files uploaded to the inbox with opaque names; both workflows active, 1 file/min per stage.
   All real files were filed in about 13 minutes, merges finished about 1 minute later.
@@ -13,8 +62,7 @@ Newest first. Add an entry for every change.
   document type went to `04`.
 - Errors during the test: only 4 runs of stage 1 failed at "Read text" (the deliberately broken file, attempts
   counted). Stage 2 had no errors. Older errors in the execution list belong to earlier tests.
-- Not exercised: quarantine after 10 attempts (the runner stopped before the broken file reached it, because
-  files with fewer attempts go first) and the `_<codigo>` name for a repeat visit. Both still to test.
+- Quarantine and repeat-visit naming were not reached in this run; covered by the second test above.
 - `run_full.py` (outside the repo) crashed when printing its summary (execution list shape); workflows were
   already deactivated. Reporting bug only.
 

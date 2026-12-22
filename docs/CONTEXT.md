@@ -93,7 +93,7 @@ Results are served by a web portal (`resultados.laboratoriompr.com.co`).
   app ("In production") should stop the expiry, at the cost of the "unverified app" warning. Not done.
 - Stage 1/2 (new design) passed an end-to-end test with invented documents on 2026-12-15 (pairs merged,
   name mismatch and ambiguity sent to review, result without scan waits, invalid type to `04`, broken file
-  retried). Still untested: quarantine after 10 attempts and repeat-visit naming (`_<codigo>`).
+  retried). Quarantine after 10 attempts and repeat-visit naming (`_<codigo>`) also passed in a second run.
   Real scans have never been read by the AI; accuracy is unknown.
 - Stage 1 requires `tipo_doc`, so real results would go to exceptions. Match by document + consecutivo
   and take the type from the scan.
@@ -121,3 +121,10 @@ Results are served by a web portal (`resultados.laboratoriompr.com.co`).
 The exports in `history/` keep original statements, some later superseded: storage `local-lvm`,
 VMID 210, IP .50, Debian 12, `keyctl`, published port 8080, and logging in over plain HTTP.
 This file and the code are current.
+- n8n encryption key: now also set explicitly via `N8N_ENCRYPTION_KEY` (same value as the volume `config` file).
+  Back it up in a password manager; losing it makes the saved credentials unreadable. `/root/n8n-config.bak`
+  on the container is a copy of the original config and should be deleted once the key is stored elsewhere.
+- Gemini is needed for scans: on 2 real scans local OCR read 1 and Gemini 3.5 Flash read 2 (2026-12-19). Estimated
+  cost about USD 26/month (page 1 only, 4,200 scans, 3.5 Flash), see CHANGELOG. To do: send only page 1,
+  test Flash-Lite and lower thinking on a larger real sample, fix the Gemini node retry settings (they are in
+  `parameters`, where n8n ignores them), confirm the paid tier before processing real data at volume.

@@ -44,6 +44,8 @@ ssh_public_keys         = [
 ]
 auto_provision_stack = true
 gemini_api_key       = "YOUR_GEMINI_API_KEY"
+# Optional. Long random string kept in a password manager; must equal the existing key if n8n already ran.
+n8n_encryption_key   = ""
 
 # 6. HTTPS (optional). Requires a DNS A record and, inside the container,
 # /root/.secrets/ovh.ini with OVH API keys. See README.md.
